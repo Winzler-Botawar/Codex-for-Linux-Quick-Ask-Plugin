@@ -15,7 +15,7 @@ try:
     gi.require_version("WebKit2", "4.1")
 except ValueError:
     gi.require_version("WebKit2", "4.0")
-from gi.repository import Gtk, Gdk, GLib, Wnck, WebKit2
+from gi.repository import Gtk, Gdk, GdkX11, GLib, Wnck, WebKit2
 
 ROOT = Path(__file__).resolve().parent
 display = Gdk.Display.get_default()
@@ -136,6 +136,8 @@ class SelectionAction:
     def __init__(self):
         self.epoch = 0
         self.source = None
+        self.watched = None
+        self.user_time = Gdk.Atom.intern("_NET_WM_USER_TIME", False)
         self.popup = Gtk.Window(type=Gtk.WindowType.POPUP)
         # Only the rounded button should paint a background, not its X11 host.
         visual = self.popup.get_screen().get_rgba_visual()
@@ -157,21 +159,54 @@ class SelectionAction:
         self.popup.add(self.button)
         primary.connect("owner-change", self.changed)
         screen.connect("active-window-changed", self.focus_changed)
+        Gdk.Event.handler_set(self.dispatch)
+
+    def dispatch(self, event):
+        # Chromium retains PRIMARY after clearing the highlight. Its own window
+        # updates this timestamp on the next press, including very short clicks.
+        # Clicking our separate popup does not update the source window.
+        try:
+            if (self.watched is not None and event.type == Gdk.EventType.PROPERTY_NOTIFY
+                    and event.window == self.watched and event.atom == self.user_time):
+                self.cancel()
+        finally:
+            Gtk.main_do_event(event)
+
+    def hide(self):
+        self.popup.hide()
+        if self.watched is not None:
+            if self.added_mask and not self.watched.is_destroyed():
+                self.watched.set_events(self.watched.get_events() & ~Gdk.EventMask.PROPERTY_CHANGE_MASK)
+            self.watched = None
+
+    def cancel(self):
+        # Invalidate a pending show as well as an already visible action.
+        self.epoch += 1
+        self.hide()
+        self.source = None
 
     def focus_changed(self, *_):
         if self.source != active_chat():
-            self.epoch += 1
-            self.popup.hide()
+            self.cancel()
 
     def changed(self, clipboard, event):
-        self.epoch += 1
-        self.popup.hide()
+        self.cancel()
         self.source = active_chat()
         if self.source and event.owner:
+            self.watched = GdkX11.X11Window.foreign_new_for_display(display, self.source)
+            if self.watched is None:
+                return
+            mask = self.watched.get_events()
+            self.added_mask = not (mask & Gdk.EventMask.PROPERTY_CHANGE_MASK)
+            if self.added_mask:
+                self.watched.set_events(mask | Gdk.EventMask.PROPERTY_CHANGE_MASK)
             GLib.timeout_add(100, self.show, self.epoch)
 
     def show(self, epoch):
-        if epoch != self.epoch or self.source != active_chat():
+        if epoch != self.epoch:
+            return False
+        if self.source != active_chat():
+            self.cancel()
             return False
         _, x, y, mask = Gdk.get_default_root_window().get_device_position(pointer)
         if mask & Gdk.ModifierType.BUTTON1_MASK:
@@ -183,11 +218,11 @@ class SelectionAction:
 
     def dismiss(self, epoch):
         if epoch == self.epoch:
-            self.popup.hide()
+            self.cancel()
         return False
 
     def click(self, *_):
-        self.popup.hide()
+        self.hide()
         if self.source and self.source == active_chat():
             primary.request_text(self.selected, self.epoch)
 

@@ -413,6 +413,9 @@
     if (event.target.closest?.(`#${BUTTON_ID}`)) return;
     setTimeout(handleSelectionChange, 20);
   });
+  document.addEventListener("selectionchange", () => {
+    if (actionButton && window.getSelection()?.isCollapsed) removeActionButton();
+  });
   document.addEventListener("keyup", (event) => {
     if (event.key === "Escape") {
       removeActionButton();
