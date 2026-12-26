@@ -1,0 +1,55 @@
+import sys,os,subprocess,time,ctypes as c, gi,signal
+from pathlib import Path
+gi.require_version("Gtk","3.0")
+from gi.repository import Gtk, Gdk
+assert os.environ["DISPLAY"] not in [":0",":1"]
+assert os.environ["XDG_RUNTIME_DIR"] == os.environ["TEST"] + "/run", "Use tests/desktop.sh"
+base=Path(os.environ['TEST'])
+bin=os.environ['BIN']
+x=c.CDLL('libX11.so.6')
+x.XOpenDisplay.restype=c.c_void_p
+display=c.c_void_p(x.XOpenDisplay(None))
+xt=c.CDLL('libXtst.so.6')
+def move(a,b):
+ xt.XTestFakeMotionEvent(display,-1,a,b,0);x.XSync(display,0)
+def mouse(v):
+ xt.XTestFakeButtonEvent(display,1,int(v),0);x.XSync(display,0)
+def click(a,b):
+ move(a,b);mouse(1);mouse(0);wait(.25)
+def wait(sec):
+ end=time.monotonic()+sec
+ while time.monotonic()<end:
+  while Gtk.events_pending():Gtk.main_iteration_do(False)
+  time.sleep(.003)
+def key(*keys):
+ for state,sec in ((1,keys),(0,reversed(keys))):
+  for code in sec:xt.XTestFakeKeyEvent(display,code,state,0)
+  x.XSync(display,0);wait(.05)
+def snap(name):
+ wait(.15)
+ root=Gdk.get_default_root_window()
+ pix=Gdk.pixbuf_get_from_window(root,0,0,1240,860)
+ pix.savev(str(base/(name+'.png')),'png',[],[])
+ print(name,[l.strip()[:115] for l in subprocess.check_output(['xwininfo','-root','-tree'],text=True).splitlines() if 'Quick Ask' in l],flush=True)
+def other(cmd):subprocess.run([bin,cmd],check=True,timeout=4)
+def wins():
+ import re
+ lines=subprocess.check_output(['xwininfo','-root','-tree'],text=True)
+ return [(int(w),int(h),int(x),int(y)) for w,h,x,y in re.findall(r'"Quick Ask": .*?\s+(\d+)x(\d+).*?\s+\+(\d+)\+(\d+)\s*$',lines,re.M)]
+def paste(value):
+ cb=Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+ cb.set_text(value,-1);wait(.1);key(37,55);wait(.16)
+def fixture():
+ w=Gtk.Window(title='Quick Ask test fixture');w.set_default_size(700,335);w.move(24,80)
+ box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=14);w.add(box)
+ label=Gtk.Label(label='A Quick Ask test window');box.add(label)
+ field=Gtk.Entry();field.set_text('地球自转轴穿过的两个点称为地理极点。');box.add(field)
+ box.add(Gtk.Button(label='显示坐标'))
+ w.show_all();w.present();wait(.5);move(258,145)
+ return w,field
+def launch():
+ return subprocess.Popen([bin,'--tray'],stdout=open(base/'app.log','w'),stderr=subprocess.STDOUT)
+def end(p):
+ if p.poll() is None:other('--quit');wait(.55)
+ if p.poll() is None:p.terminate()
+ print('exit',p.wait(timeout=2))

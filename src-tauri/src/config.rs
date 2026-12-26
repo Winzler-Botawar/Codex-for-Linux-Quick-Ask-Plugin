@@ -1,0 +1,126 @@
+use serde::{Deserialize, Serialize};
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
+use tempfile::NamedTempFile;
+#[derive(Clone, Serialize, Deserialize, Debug)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Config {
+    pub provider: String,
+    pub codex_model: String,
+    pub endpoint: String,
+    pub model: String,
+    pub token: String,
+    pub remember: bool,
+    pub ask_key: String,
+    pub capture_key: String,
+    pub context: bool,
+    pub automatic: bool,
+    pub autostart: bool,
+}
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            provider: "codex".into(),
+            codex_model: String::new(),
+            endpoint: "https://api.openai.com/v1".into(),
+            model: String::new(),
+            token: String::new(),
+            remember: false,
+            ask_key: "Shift+Win+Q".into(),
+            capture_key: "Shift+Win+A".into(),
+            context: true,
+            automatic: false,
+            autostart: false,
+        }
+    }
+}
+pub fn root() -> PathBuf {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap()).join(".config"))
+}
+pub fn dir() -> PathBuf {
+    root().join("quick-ask-desktop")
+}
+fn atomic(p: &Path, bytes: &[u8]) -> Result<(), String> {
+    let mut f = NamedTempFile::new_in(p.parent().unwrap()).map_err(|e| e.to_string())?;
+    f.write_all(bytes).map_err(|e| e.to_string())?;
+    f.persist(p).map_err(|e| e.to_string())?;
+    Ok(())
+}
+impl Config {
+    pub fn load() -> Self {
+        fs::read(dir().join("settings.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+    pub fn check(&self) -> Result<(), String> {
+        if self.provider == "codex" {
+            return Ok(());
+        }
+        if self.provider != "api" {
+            return Err("未知模型来源".into());
+        }
+        if self.model.trim().is_empty() {
+            return Err("请填写模型名称".into());
+        }
+        let url = reqwest::Url::parse(self.endpoint.trim()).map_err(|_| "服务地址格式不正确")?;
+        let local = matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
+        if (!local || url.scheme() != "http") && url.scheme() != "https" {
+            return Err("外部模型服务必须使用 HTTPS".into());
+        }
+        if url.query().is_some()
+            || url.fragment().is_some()
+            || !url.username().is_empty()
+            || url.password().is_some()
+        {
+            return Err("服务地址中不能包含密钥或参数".into());
+        }
+        Ok(())
+    }
+    pub fn write(&self) -> Result<(), String> {
+        self.check()?;
+        let mut saved = self.clone();
+        if !self.remember {
+            saved.token.clear()
+        }
+        let startup = root().join("autostart/quick-ask-desktop.desktop");
+        if self.autostart {
+            let binary = std::env::current_exe().map_err(|e| e.to_string())?;
+            fs::create_dir_all(startup.parent().unwrap()).map_err(|e| e.to_string())?;
+            let path = binary
+                .to_string_lossy()
+                .replace('"', "\\\"")
+                .replace('%', "%%");
+            atomic(&startup,format!("[Desktop Entry]\nType=Application\nName=Quick Ask\nExec=\"{path}\" --tray\nX-GNOME-Autostart-enabled=true\n").as_bytes())?;
+        } else if startup.is_file() {
+            fs::remove_file(startup).map_err(|e| e.to_string())?
+        }
+        atomic(
+            &dir().join("settings.json"),
+            &serde_json::to_vec_pretty(&saved).unwrap(),
+        )
+    }
+}
+#[test]
+fn transport() {
+    let mut c = Config {
+        provider: "api".into(),
+        model: "model".into(),
+        ..Config::default()
+    };
+    for (endpoint, ok) in [
+        ("http://127.0.0.1:11434/v1", true),
+        ("http://example.com", false),
+        ("https://example.org/v1", true),
+        ("https://a:b@example.com", false),
+    ] {
+        c.endpoint = endpoint.into();
+        assert_eq!(c.check().is_ok(), ok)
+    }
+}
