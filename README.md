@@ -1,189 +1,108 @@
-# Codex for Linux Quick Ask Plugin
+# Quick Ask for Linux
 
-[English installation guide](README.en.md) · [从 Winzler Plugins 安装](#从-winzler-plugins-安装)
+[English](README.en.md) · [安装](#安装) · [更新](#更新) · [版本记录](CHANGELOG.md)
 
-在 Codex Linux Desktop 中选中文字后快速查看解释的本地插件，当前版本为
-`0.1.7`。
+**v0.1.7** 支持在 Linux 上的 ChatGPT 或兼容的 Codex Desktop 中划词提问。选中一句话、一个公式或一段代码，点击 **这是什么？** 快速查看解释，或在按钮下方直接输入自己的问题。
 
-## 官方 ChatGPT 桌面端（Linux X11）
+![划词后出现的“这是什么？”按钮和两行自定义问题](assets/quick-ask-zh.png)
 
-在 Ubuntu 的 X11 会话中，若应用位于 `/usr/lib/chatgpt/ChatGPT`，安装脚本默认启用独立浮窗。需要 Python 3、PyGObject、GTK 3、Wnck 3、WebKit2GTK 4.0 或 4.1、Node.js 22+、已登录的 Codex CLI 和 systemd 用户会话。以下说明适用于这个模式，后文的启动钩子和调试端口仅适用于旧版 Codex Desktop。
+| 操作 | 效果 |
+| --- | --- |
+| 点击 **这是什么？** | 仅这次首答要求模型用 250 字以内简短解释。 |
+| 在提问栏输入问题 | 直接回答你的问题。即使手动输入“这是什么？”，插件也不限制回答字数或句数。 |
+| 在回答浮窗底部追问 | 沿用该浮窗的问答历史。所有追问都不受首答的精简要求限制。 |
+| 在回答中再次划词 | 新开一个浮窗，保留原回答。 |
 
-1. 在插件根目录运行 `bash install.sh --desktop`，无需 sudo，也无需重启 ChatGPT。
-2. 在 ChatGPT 中用鼠标划选文字，松开后点击“这是什么？”快速解释，或点击下方提问栏输入自己的问题。按 Enter 或点击箭头发送，Shift+Enter 换行，Esc 取消。未点击时入口显示约 7 秒，编辑时不会超时。需要应用支持 X11 PRIMARY 选区。
-3. 点击按钮或提问栏时读取选中文字。仅在请求解释或发送问题时，选区、问题和本浮窗的追问历史才会通过 Codex CLI 发给模型，无法自动获取整段对话。
-4. 用 `systemctl --user status quick-ask.service` 检查服务，运行 `bash uninstall.sh` 卸载。此模式暂不支持原生 Wayland。
+提问栏宽度为按钮的 3 倍，随文字增高，超过 6 行后在栏内滚动。按 **Enter** 或点击箭头发送，**Shift+Enter** 换行，**Esc** 取消。回答逐步显示，可拖动标题栏移动浮窗。行内和独立公式由内置 KaTeX 在本地渲染。
 
-## 功能
-<img width="226" height="92" alt="image" src="https://github.com/user-attachments/assets/2a358065-aca1-4d01-b736-5fe3fa081deb" />
-<img width="577" height="310" alt="image" src="https://github.com/user-attachments/assets/8e7bde87-1a8a-4799-8dc0-c1faec63451d" />
+## 安装
 
-- 点击“这是什么？”时，首答要求精简，控制在 250 字以内。下方提问栏中的自定义问题和所有追问均不设回答字数或句数限制。
-- 点击后打开可拖动的解释浮窗。
-- 点击页面空白处不会关闭浮窗，只能点击右上角关闭按钮。
-- 在解释浮窗内再次选中文字，可以创建新的解释浮窗，旧浮窗保持打开。
-- 解释请求携带当前对话上下文和选区附近文本，并在前端实时流式显示。
-- 解释中的 `$...$`、`$$...$$`、`\(...\)`、`\[...\]` 公式会使用随插件
-  分发的 KaTeX 在本地渲染，不依赖外部 CDN；解析失败时保留原始公式文本。
-- 界面支持中文、英语、日语、韩语、法语、德语、西班牙语、俄语、
-  葡萄牙语和意大利语。
-- 输出语言默认跟随选中文字语言；代码、标识符等内容默认使用当前界面语言。
-- helper 只监听本机 `127.0.0.1`，通过本机 Codex CLI 的只读临时会话生成解释。
+准备好 Git、Node.js 22 或更高版本，以及已登录的 Codex CLI。用 `node -v` 和 `codex login status` 检查环境。市场安装还需要 `codex plugin --help` 可用。
 
-## 环境要求
+### 1. 获取插件
 
-- Linux
-- Codex Desktop Linux 版本，且该版本提供 `.codex-linux` 启动钩子
-- 已安装并可运行的 `codex` CLI
-- 建议使用内置 WebSocket 的 Node.js 22 或更高版本
-
-## 从 Winzler Plugins 安装
-
-**第一步，添加市场并安装插件。** 插件在目录中显示为 **Codex Selection Explainer**。请先安装 Git，确认 `codex plugin --help` 可用并登录 Codex CLI。
+**通过 Winzler Plugins 安装**。插件在市场中的名称是 **Codex Selection Explainer**。添加市场后仍需执行第 2 步才能启用浮窗。
 
 ```bash
 codex plugin marketplace add Winzler-Botawar/Codex-for-Linux-Quick-Ask-Plugin
 codex plugin add codex-selection-explainer@winzler-plugins
+cd "${CODEX_HOME:-$HOME/.codex}/plugins/cache/winzler-plugins/codex-selection-explainer/0.1.7"
 ```
 
-**第二步，启用划词浮窗。** 市场安装不会自动运行桌面安装脚本。[脚本](install.sh)会写入启动和退出钩子，并开启本机 Chromium 调试端点。请先查看脚本，以当前桌面用户身份执行，无需 sudo。选中文字、附近的对话上下文和追问可能通过 Codex CLI 发送给模型提供方，请避免敏感内容。
+如果已添加市场，请跳过第一行。若安装命令显示的插件目录与上面不同，请进入命令实际输出的目录。
 
-以下命令适用于 0.1.7。其他版本请使用上一步输出的插件安装目录。
-
-```bash
-cd "${CODEX_HOME:-$HOME/.codex}/plugins/cache/winzler-plugins/codex-selection-explainer/0.1.7" && bash install.sh
-```
-
-**第三步，完全退出并重新打开 Codex Desktop**，包括托盘进程。选中对话中的文字，点击“这是什么？”验证浮窗。若使用自定义安装路径，请先参考下方的环境变量说明。
-
-## 从源码安装（可选）
-
-如只需划词浮窗，可跳过市场安装，直接运行以下命令。
+**直接从源码安装**。如果只想使用浮窗，也可以跳过市场，改用以下两条命令。
 
 ```bash
 git clone https://github.com/Winzler-Botawar/Codex-for-Linux-Quick-Ask-Plugin.git
 cd Codex-for-Linux-Quick-Ask-Plugin
+```
+
+### 2. 按客户端启用浮窗
+
+在上一步进入的目录中查看 [install.sh](install.sh)，以当前桌面用户身份运行对应命令，无需 sudo。
+
+#### 官方 ChatGPT 桌面端（Linux X11）
+
+适用于 `/usr/lib/chatgpt/ChatGPT`。运行 `echo "$XDG_SESSION_TYPE"` 应显示 `x11`。此模式依赖 X11 PRIMARY 选区，暂不支持原生 Wayland。还需 systemd 用户会话，以及可供 `/usr/bin/python3` 使用的 PyGObject、PyCairo、GTK 3、Wnck 3 和 WebKit2GTK 4.0 或 4.1。
+
+```bash
+bash install.sh --desktop
+systemctl --user status quick-ask.service --no-pager
+```
+
+看到 `active (running)` 后即可划词，**无需重启 ChatGPT**。独立浮窗随桌面会话启动。取消选中或按 Esc 会收起入口。未操作时入口约 7 秒后消失，点击提问栏开始编辑后不会超时。
+
+如果按钮没有出现，请确认当前窗口是 ChatGPT，并查看最近的服务日志。
+
+```bash
+journalctl --user -u quick-ask.service -n 50 --no-pager
+```
+
+#### 旧版 Codex Desktop（Linux 启动钩子）
+
+需要带 `start.sh` 和 `.codex-linux` 钩子的 Linux 构建。默认目录为 `~/.local/share/codex-desktop`。脚本自动识别上述 ChatGPT X11 环境并优先选择独立浮窗。仅在使用旧版启动器时执行以下步骤。
+
+```bash
 bash install.sh
 ```
 
-安装脚本会：
-
-1. 把 helper 安装到 `~/.local/share/codex-selection-explainer/`。
-2. 在 Codex Desktop 的 `.codex-linux` 目录写入启动和退出钩子。
-3. 开启本地 CDP 调试端点，并在 Codex 启动时自动运行 helper。
-
-安装完成后，完全退出 Codex Desktop，包括托盘进程，再重新打开应用。
-
-如果 `codex` 不在 `PATH` 中，可以指定 CLI 路径：
-
-```bash
-CODEX_CLI_PATH=/path/to/codex bash install.sh
-```
-
-如果 Codex Desktop 不在默认目录，可以指定应用目录：
-
-```bash
-CODEX_DESKTOP_APP_DIR=/path/to/codex-desktop bash install.sh
-```
-
-## 验证安装
-
-重新打开 Codex Desktop 后，选中一段文字即可看到“这是什么？”按钮。
-也可以检查本地 helper：
+如安装位置不同，请使用 `CODEX_DESKTOP_APP_DIR=/path/to/codex-desktop bash install.sh`。脚本会添加启动和退出钩子，通过本机 Chromium 调试端点加载浮窗。完全退出 Codex Desktop（包括托盘进程），再从启动器打开。以下检查仅适用于旧版。
 
 ```bash
 curl http://127.0.0.1:34891/health
-tail -f ~/.local/share/codex-selection-explainer/helper.log
+tail -n 50 ~/.local/share/codex-selection-explainer/helper.log
 ```
 
-健康检查正常时会返回 JSON，并包含 `"ok": true`。
+健康检查应返回 `"ok":true`，日志中应出现 `Injected renderer into`。若只有健康检查通过，请确认启动器目录和应用版本。
 
-## 配置
+## 数据与配置
 
-安装后编辑：
+点击按钮或提问栏时，X11 模式读取选中文字。请求解释或发送问题时，插件通过本机 Codex CLI 的只读临时会话将选区、问题和该浮窗的近期问答发送给配置的模型提供方。X11 模式不读取整段对话，也不需要调试端口。旧版模式还会附带附近文字和压缩后的对话上下文，并在本地 `codex-home/` 中保存 CLI 配置及可用的认证文件副本。请避免选择敏感信息，也不要分享本地运行目录。
 
-`~/.local/share/codex-selection-explainer/config.json`
+配置文件为 `~/.local/share/codex-selection-explainer/config.json`。可设置 `codexPath`（CLI 绝对路径）、`model`、`workspaceDir` 和 `timeoutMs`（后台默认 120000 毫秒）。浮窗另有 90 秒请求超时。回答没有插件字数限制时，模型本身的输出限制和超时仍然适用。
 
-支持的字段：
-
-- `codexPath`：Codex CLI 的绝对路径。
-- `model`：可选，传给后台解释会话的模型名称。
-- `timeoutMs`：单次解释超时时间，默认 `120000` 毫秒。
-- `workspaceDir`：后台只读临时会话使用的工作目录。
-
-修改配置后，完全退出并重新打开 Codex Desktop。
-
-## 常见问题
-
-### 浮窗按钮不显示
-
-确认 Codex Desktop 已完全退出并重新打开，然后查看：
-
-```bash
-tail -n 100 ~/.local/share/codex-selection-explainer/helper.log
-```
-
-日志中应出现 `Injected renderer into`。如果没有出现，检查
-`CODEX_DESKTOP_APP_DIR` 是否指向包含 `start.sh` 的 Codex Desktop 目录。
-
-### 显示 `Codex app-server error`
-
-先确认 CLI 可用：
-
-```bash
-codex --version
-```
-
-再检查 helper 日志和认证状态。插件使用本机 Codex CLI 的独立临时会话，
-不会修改项目文件；CLI 必须已经完成登录并能正常启动 `codex app-server --stdio`。
-
-### 解释一直显示“解释中”
-
-插件有超时保护。查看日志确认 CLI 是否启动、认证是否有效，以及本机网络是否
-可用。必要时可把 `timeoutMs` 调大后重启 Codex Desktop。
+如果出现 `Codex app-server error`，先检查 `codex --version`、`codex login status` 和 `codexPath`。首次安装可通过 `CODEX_CLI_PATH` 指定 CLI 路径。修改配置后，X11 模式可运行 `systemctl --user restart quick-ask.service`，旧版请重启客户端。
 
 ## 更新
 
-通过市场安装的用户请先运行 `codex plugin marketplace upgrade winzler-plugins`，再执行上方的插件安装命令，并在新版插件目录运行 `bash install.sh`。
-
-通过源码安装的用户在仓库目录执行：
+市场用户运行下列命令，进入输出中的新版插件目录，再按第 2 步重新启用浮窗。
 
 ```bash
-git pull
-bash install.sh
+codex plugin marketplace upgrade winzler-plugins
+codex plugin add codex-selection-explainer@winzler-plugins
 ```
 
-然后完全退出并重新打开 Codex Desktop。
+源码用户在仓库目录执行 `git pull --ff-only`，再按第 2 步重新启用浮窗。更新前请保存需要保留的浮窗内容。
 
 ## 卸载
 
-请先在插件安装目录或源码目录执行卸载脚本，再移除市场插件。若自定义了桌面路径，卸载时也要设置相同的 `CODEX_DESKTOP_APP_DIR`。
+先在插件安装目录或源码目录运行卸载脚本。若自定义了旧版桌面路径，请同时设置原来的 `CODEX_DESKTOP_APP_DIR`。
 
 ```bash
 bash uninstall.sh
 ```
 
-同时删除 helper 配置、日志和缓存：
+默认保留本地运行文件和设置。若要一并删除，请改用 `bash uninstall.sh --purge`。市场用户随后运行 `codex plugin remove codex-selection-explainer@winzler-plugins`。旧版 Codex Desktop 还需完全退出并重启。
 
-```bash
-bash uninstall.sh --purge
-```
-
-通过市场安装的用户接着运行 `codex plugin remove codex-selection-explainer@winzler-plugins`。最后完全退出并重新打开桌面端。
-
-## 工作原理与隐私边界
-
-Codex Desktop 的公开插件接口目前不直接提供向聊天页面注入浮窗的能力。
-本插件使用 Linux 构建提供的本地 Chromium DevTools 端点注入渲染脚本。
-解释请求只发送给本机 `codex` CLI；helper HTTP 服务绑定
-`127.0.0.1:34891`，不接受外部网络连接。
-
-选中的文字和压缩后的当前页面上下文会提交给本机 Codex CLI，以生成解释。
-请不要在选区中包含不应发送给模型的敏感信息。
-
-## 许可证
-
-本项目使用 MIT License，详见 [LICENSE](LICENSE)。
-
-内置的 KaTeX 使用 MIT License，许可证文本位于
-[`vendor/katex/LICENSE`](vendor/katex/LICENSE)。
+[MIT 许可证](LICENSE) · [KaTeX 许可证](vendor/katex/LICENSE)

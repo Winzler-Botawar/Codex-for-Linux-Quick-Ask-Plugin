@@ -1,7 +1,7 @@
 {
   "name": "codex-selection-explainer",
   "version": "0.1.7",
-  "description": "Floating explainer for selected text inside Codex Desktop on Linux.",
+  "description": "Ask about selected text in ChatGPT on X11 or compatible Codex Desktop builds on Linux.",
   "author": {
     "name": "Winzler-Botawar",
     "url": "https://github.com/Winzler-Botawar"
@@ -18,8 +18,8 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "Codex Selection Explainer",
-    "shortDescription": "解释 Codex 中选中的文字",
-    "longDescription": "在 Codex Linux 桌面端选中文字后显示“这是什么？”浮窗，点击后调用本机 Codex CLI 给出简短解释。浮窗可拖动、可递归解释，并且只通过关闭按钮关闭。",
+    "shortDescription": "选中文字，快速解释或自定义提问",
+    "longDescription": "在 Linux X11 的 ChatGPT 或兼容的 Codex Desktop 中选中文字，点击“这是什么？”获取简短解释，或输入自己的问题。支持连续追问、独立浮窗和公式渲染。",
     "developerName": "Winzler-Botawar",
     "category": "Productivity",
     "capabilities": [
