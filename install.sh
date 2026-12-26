@@ -28,7 +28,7 @@ StartupWMClass=Quick-ask
 Actions=Ask;Capture;
 
 [Desktop Action Ask]
-Name=快速提问
+Name=点选提问
 Exec="$app" --ask
 
 [Desktop Action Capture]

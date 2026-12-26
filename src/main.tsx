@@ -244,7 +244,7 @@ function Preferences({ boot }: { boot: Boot }) {
         </div>
         <div className="ver">
           <span className="dot" />
-          Linux&nbsp; · &nbsp;v0.1.0
+          Linux&nbsp; · &nbsp;v0.1.1
         </div>
       </aside>
       <main>
@@ -385,15 +385,15 @@ function Preferences({ boot }: { boot: Boot }) {
               <p>点击组合键即可重新录入。Win 指键盘上的 Super 键。</p>
               <div className="option">
                 <div>
-                  <b>快速提问</b>
-                  <small>优先使用选中文字，否则进入取景模式。</small>
+                  <b>点选提问</b>
+                  <small>出现问号光标后，点击控件或拖动框选。</small>
                 </div>
                 <Key value={c.askKey} change={(askKey) => edit({ askKey })} />
               </div>
               <div className="option">
                 <div>
                   <b>截图提问</b>
-                  <small>直接进入屏幕取景模式。</small>
+                  <small>冻结当前屏幕，拖动框选。</small>
                 </div>
                 <Key
                   value={c.captureKey}
@@ -414,7 +414,7 @@ function Preferences({ boot }: { boot: Boot }) {
                 <div>
                   <b>浮窗内操作</b>
                   <small>
-                    Enter 发送，Shift + Enter 换行，Esc 退出取景或关闭当前浮窗。
+                    Enter 发送，Shift + Enter 换行，Esc 取消选取或关闭浮窗。
                   </small>
                 </div>
               </div>
@@ -509,8 +509,9 @@ function Panel({ boot }: { boot: Boot }) {
   const generation = useRef(0);
   const chat = turns.length > 0;
   const image = !!s.image;
-  const initialHeight = image ? 320 : 210;
-  const heightRef = useRef(initialHeight);
+  const [details, showDetails] = useState(false);
+  const compact = !chat && !details;
+  const heightRef = useRef(84);
   const [zoom, expand] = useState(false);
   const active = () => void invoke("activate");
   useEffect(() => {
@@ -521,15 +522,15 @@ function Panel({ boot }: { boot: Boot }) {
     area.style.height = "auto";
     area.style.height = Math.min(128, area.scrollHeight) + "px";
     const height =
-      initialHeight +
-      Math.max(0, area.scrollHeight - 22) +
-      (checking ? 128 : 0) +
-      (zoom ? 215 : 0);
+      (details ? (image ? 320 : 210) : 84) +
+      Math.max(0, Math.min(128, area.scrollHeight) - 22) +
+      (details && checking ? 128 : 0) +
+      (details && zoom ? 215 : 0);
     if (!chat && height !== heightRef.current) {
       heightRef.current = height;
-      void invoke("grow", { height, chat: false });
+      void invoke("grow", { height, chat: false, compact });
     }
-  }, [question, checking, zoom]);
+  }, [question, checking, zoom, details, chat]);
   useEffect(() => {
     const el = scroll.current;
     if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 130)
@@ -550,7 +551,7 @@ function Panel({ boot }: { boot: Boot }) {
       if (generation.current === id) update([...turns, { ...turn }]);
     };
     show();
-    if (!chat) void invoke("grow", { height: 548, chat: true });
+    if (!chat) void invoke("grow", { height: 460, chat: true, compact: false });
     requestAnimationFrame(() => {
       if (scroll.current)
         scroll.current.scrollTop = scroll.current.scrollHeight;
@@ -603,7 +604,7 @@ function Panel({ boot }: { boot: Boot }) {
   }
   return (
     <div
-      className={"panel " + (chat ? "chat" : "")}
+      className={"panel " + (chat ? "chat" : compact ? "compact" : "preview")}
       onMouseDown={active}
       onKeyDown={active}
     >
@@ -713,10 +714,27 @@ function Panel({ boot }: { boot: Boot }) {
         </button>
       )}
       {!chat && (
-        <button className="brief" onClick={() => send(true)}>
-          <CircleHelp />
-          这是什么？
-        </button>
+        <div className="launch-row" onMouseDown={drag}>
+          <button className="brief" onClick={() => send(true)}>
+            <CircleHelp />
+            这是什么？
+          </button>
+          <div className="peek-tools">
+            <button
+              className="peek"
+              aria-expanded={details}
+              onClick={() => showDetails(!details)}
+            >
+              {image ? (
+                <img src={"data:image/png;base64," + s.image} alt="" />
+              ) : (
+                <TextSelect />
+              )}
+              {details ? "收起预览" : "预览选区"}
+            </button>
+            {compact && xButton}
+          </div>
+        </div>
       )}
       <form
         onSubmit={(e) => {
@@ -729,7 +747,7 @@ function Panel({ boot }: { boot: Boot }) {
           rows={1}
           maxLength={5000}
           placeholder={
-            chat ? "继续追问…" : image ? "针对截图提问…" : "针对选中文字提问…"
+            chat ? "继续追问…" : image ? "针对选区提问…" : "针对选中文字提问…"
           }
           value={question}
           onChange={(e) => type(e.target.value)}

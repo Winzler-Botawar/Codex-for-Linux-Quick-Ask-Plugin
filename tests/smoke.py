@@ -53,3 +53,16 @@ def end(p):
  if p.poll() is None:other('--quit');wait(.55)
  if p.poll() is None:p.terminate()
  print('exit',p.wait(timeout=2))
+
+class Cursor(c.Structure):
+ _fields_=[('x',c.c_short),('y',c.c_short),('width',c.c_ushort),('height',c.c_ushort),('xhot',c.c_ushort),('yhot',c.c_ushort),('serial',c.c_ulong),('pixels',c.POINTER(c.c_ulong))]
+xf=c.CDLL('libXfixes.so.3')
+xf.XFixesGetCursorImage.restype=c.POINTER(Cursor)
+def cursor():
+ ptr=xf.XFixesGetCursorImage(display)
+ v=ptr.contents
+ res=(v.x,v.y,v.width,v.height,v.xhot,v.yhot)
+ x.XFree(ptr)
+ print('cursor',res,flush=True)
+ return res
+help_shape=(40,40,3,12)

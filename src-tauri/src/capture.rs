@@ -119,7 +119,15 @@ fn dismiss() {
         win.close()
     }
 }
-fn watch(win: &gtk::Window, tip: gtk::Label, area: Rc<Area>, pid: u32, origin: Point, scale: i32) {
+fn watch(
+    win: &gtk::Window,
+    tip: Option<gtk::Label>,
+    area: Rc<Area>,
+    pid: u32,
+    origin: Point,
+    scale: i32,
+    keys: Option<std::sync::Arc<crate::hotkeys::Keys>>,
+) {
     let (tx, rx) = mpsc::sync_channel::<Point>(1);
     let (otx, orx) = mpsc::channel();
     thread::spawn(move || {
@@ -131,9 +139,10 @@ fn watch(win: &gtk::Window, tip: gtk::Label, area: Rc<Area>, pid: u32, origin: P
         while let Ok((x, y)) = rx.recv() {
             if writeln!(
                 writer,
-                "{} {}",
+                "{} {} {}",
                 (origin.0 + x) * scale,
-                (origin.1 + y) * scale
+                (origin.1 + y) * scale,
+                keys.as_ref().map_or(pid, |keys| keys.app_at_pointer())
             )
             .is_err()
             {
@@ -171,7 +180,11 @@ fn watch(win: &gtk::Window, tip: gtk::Label, area: Rc<Area>, pid: u32, origin: P
                     name,
                 )
             });
-            if area.start.get().is_none() {
+            if tip.is_none() {
+                outline(&win, &area);
+                continue;
+            }
+            if let Some(tip) = tip.as_ref().filter(|_| area.start.get().is_none()) {
                 tip.set_text(if area.pick().1.is_empty() {
                     "单击选取附近区域     拖动框选     Esc 取消"
                 } else {
@@ -182,6 +195,183 @@ fn watch(win: &gtk::Window, tip: gtk::Label, area: Rc<Area>, pid: u32, origin: P
         }
         glib::ControlFlow::Continue
     });
+}
+// The border is a shaped X window. The interior stays live and is never
+// included in the window shape. Only the final rectangle is read on release.
+fn outline(win: &gtk::Window, area: &Area) {
+    use gtk::cairo::{RectangleInt, Region};
+    let (r, _) = area.pick();
+    let Rect(x, y, w, h) = r;
+    let frame = Region::create_rectangle(&RectangleInt::new(x - 2, y - 2, w + 4, h + 4));
+    let _ = frame.subtract_rectangle(&RectangleInt::new(x, y, w, h));
+    win.shape_combine_region(Some(&frame));
+    win.queue_draw();
+}
+fn help_cursor(display: &gdk::Display, scale: i32) -> Option<gdk::Cursor> {
+    let bytes = glib::Bytes::from_static(include_bytes!("../icons/help-cursor.svg"));
+    let input = gtk::gio::MemoryInputStream::from_bytes(&bytes);
+    let size = 40 * scale;
+    let pix = gdk_pixbuf::Pixbuf::from_stream_at_scale(
+        &input,
+        size,
+        size,
+        true,
+        gtk::gio::Cancellable::NONE,
+    )
+    .ok();
+    pix.map(|p| gdk::Cursor::from_pixbuf(display, &p, 3 * scale, 12 * scale))
+        .or_else(|| gdk::Cursor::for_display(display, gdk::CursorType::QuestionArrow))
+}
+pub fn pick(app: AppHandle, allow_context: bool) {
+    use tauri::Manager;
+    let display = gdk::Display::default().unwrap();
+    let root = gdk::Window::default_root_window();
+    let scale = root.scale_factor().max(1);
+    let (_, _, w, h) = root.geometry();
+    let state = Rc::new(Area {
+        start: Cell::new(None),
+        cursor: Cell::new(pointer()),
+        hit: RefCell::new(None),
+        w,
+        h,
+    });
+    let win = gtk::Window::new(gtk::WindowType::Popup);
+    win.set_title("Quick Ask · 选取元素");
+    win.set_type_hint(gdk::WindowTypeHint::Dnd);
+    win.set_accept_focus(false);
+    win.set_app_paintable(true);
+    win.set_keep_above(true);
+    win.set_default_size(w, h);
+    win.move_(0, 0);
+    win.add_events(
+        gdk::EventMask::POINTER_MOTION_MASK
+            | gdk::EventMask::BUTTON_PRESS_MASK
+            | gdk::EventMask::BUTTON_RELEASE_MASK
+            | gdk::EventMask::KEY_PRESS_MASK,
+    );
+    win.connect_draw(|_, cr| {
+        cr.set_source_rgb(0.05, 0.70, 0.56);
+        let _ = cr.paint();
+        glib::Propagation::Stop
+    });
+    let a = state.clone();
+    win.connect_motion_notify_event(move |win, e| {
+        let (x, y) = e.root();
+        a.cursor.set((x as i32, y as i32));
+        outline(win, &a);
+        glib::Propagation::Stop
+    });
+    let a = state.clone();
+    win.connect_button_press_event(move |win, e| {
+        if e.button() != 1 {
+            dismiss();
+            return glib::Propagation::Stop;
+        }
+        let (x, y) = e.root();
+        let p = (x as i32, y as i32);
+        a.start.set(Some(p));
+        a.cursor.set(p);
+        outline(win, &a);
+        glib::Propagation::Stop
+    });
+    let a = state.clone();
+    let handle = app.clone();
+    win.connect_button_release_event(move |win, e| {
+        if e.button() != 1 || a.start.get().is_none() {
+            return glib::Propagation::Stop;
+        }
+        let (x, y) = e.root();
+        a.cursor.set((x as i32, y as i32));
+        let (Rect(left, top, width, height), desc) = a.pick();
+        outline(win, &a);
+        gtk::prelude::WidgetExt::display(win).sync();
+        if width < 3 || height < 3 {
+            dismiss();
+            return glib::Propagation::Stop;
+        }
+        let picture = root.pixbuf(left, top, width, height);
+        dismiss();
+        if let Some(crop) = picture {
+            submit_crop(&handle, crop, desc, (x as i32, y as i32));
+        } else {
+            crate::notice(&handle, "无法读取所选区域")
+        }
+        glib::Propagation::Stop
+    });
+    win.connect_key_press_event(|_, e| {
+        if e.keyval() == gdk::keys::constants::Escape {
+            dismiss()
+        }
+        glib::Propagation::Stop
+    });
+    OVERLAY.with(|w| w.replace(Some(win.clone())));
+    win.realize();
+    win.input_shape_combine_region(Some(&gtk::cairo::Region::create()));
+    outline(&win, &state);
+    win.show_all();
+    let seat = display.default_seat().unwrap();
+    let cursor = help_cursor(&display, scale);
+    let surface = win.window().unwrap();
+    surface.set_cursor(cursor.as_ref());
+    let weak = win.downgrade();
+    let handle = app.clone();
+    let mut n = 0;
+    let grab = move || {
+        seat.grab(
+            &surface,
+            gdk::SeatCapabilities::ALL,
+            false,
+            cursor.as_ref(),
+            None,
+            None,
+        ) == gdk::GrabStatus::Success
+    };
+    if !grab() {
+        glib::timeout_add_local(Duration::from_millis(25), move || {
+            if !weak.upgrade().is_some_and(|w| w.is_visible()) || grab() {
+                return glib::ControlFlow::Break;
+            }
+            n += 1;
+            if n == 100 {
+                dismiss();
+                crate::notice(&handle, "未能进入选取模式，请松开快捷键后重试");
+                return glib::ControlFlow::Break;
+            }
+            glib::ControlFlow::Continue
+        });
+    }
+    if allow_context {
+        let keys = app.state::<crate::Desk>().keys.clone();
+        watch(&win, None, state, 0, (0, 0), scale, Some(keys));
+    }
+}
+
+fn submit_crop(app: &AppHandle, mut crop: gdk_pixbuf::Pixbuf, desc: String, point: Point) {
+    let (width, height) = (crop.width(), crop.height());
+    let ratio = (2048.0 / f64::from(crop.width().max(crop.height()))).min(1.);
+    if ratio < 1. {
+        crop = crop
+            .scale_simple(
+                (f64::from(crop.width()) * ratio).max(1.) as i32,
+                (f64::from(crop.height()) * ratio).max(1.) as i32,
+                gdk_pixbuf::InterpType::Bilinear,
+            )
+            .unwrap_or(crop)
+    }
+    match crop.save_to_bufferv("png", &[("compression", "2")]) {
+        Ok(buf) => panel(
+            app,
+            Source {
+                image: STANDARD.encode(buf),
+                text: String::new(),
+                context: desc,
+                name: format!("截图 · {} × {}", width, height),
+            },
+            point,
+            false,
+        ),
+        Err(_) => crate::notice(app, "无法生成截图"),
+    }
 }
 pub fn show(app: AppHandle, active: Active, allow_context: bool) {
     if busy() {
@@ -302,32 +492,8 @@ pub fn show(app: AppHandle, active: Active, allow_context: bool) {
         if width < 3 || height < 3 {
             return glib::Propagation::Stop;
         }
-        let mut crop =
-            image.new_subpixbuf(left * scale, top * scale, width * scale, height * scale);
-        let ratio = (2048.0 / f64::from(crop.width().max(crop.height()))).min(1.);
-        if ratio < 1. {
-            crop = crop
-                .scale_simple(
-                    (f64::from(crop.width()) * ratio).max(1.) as i32,
-                    (f64::from(crop.height()) * ratio).max(1.) as i32,
-                    gdk_pixbuf::InterpType::Bilinear,
-                )
-                .unwrap_or(crop)
-        }
-        match crop.save_to_bufferv("png", &[("compression", "2")]) {
-            Ok(buf) => panel(
-                &app,
-                Source {
-                    image: STANDARD.encode(buf),
-                    text: String::new(),
-                    context: desc,
-                    name: format!("截图 · {} × {}", width * scale, height * scale),
-                },
-                (x + u as i32, y + v as i32),
-                false,
-            ),
-            Err(_) => crate::notice(&app, "无法生成截图"),
-        }
+        let crop = image.new_subpixbuf(left * scale, top * scale, width * scale, height * scale);
+        submit_crop(&app, crop, desc, (x + u as i32, y + v as i32));
         glib::Propagation::Stop
     });
     win.connect_key_press_event(|_, e| {
@@ -367,7 +533,7 @@ pub fn show(app: AppHandle, active: Active, allow_context: bool) {
         glib::ControlFlow::Continue
     });
     if allow_context && pid > 0 {
-        watch(&win, hover_tip, state, pid, (x, y), scale)
+        watch(&win, Some(hover_tip), state, pid, (x, y), scale, None)
     }
 }
 

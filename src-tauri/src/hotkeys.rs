@@ -22,6 +22,7 @@ pub struct Keys {
     conn: RustConnection,
     root: Window,
     bindings: Mutex<Vec<Key>>,
+    gnome: bool,
 }
 #[derive(Default, Clone)]
 pub struct Active {
@@ -77,6 +78,7 @@ impl Keys {
             conn,
             root,
             bindings: Mutex::new(vec![]),
+            gnome: crate::gnome::available(),
         }))
     }
     fn resolve(&self, s: &str) -> Result<Key, String> {
@@ -106,6 +108,11 @@ impl Keys {
         let new = vec![self.resolve(&c.ask_key)?, self.resolve(&c.capture_key)?];
         if new[0] == new[1] {
             return Err("两个快捷键不能相同".into());
+        }
+        if self.gnome {
+            crate::gnome::apply(Some(c))?;
+            eprintln!("Quick Ask: GNOME shortcuts enabled");
+            return Ok(());
         }
         let mut old = self.bindings.lock().unwrap();
         let mut added = vec![];
@@ -138,6 +145,11 @@ impl Keys {
         *old = new;
         Ok(())
     }
+    pub fn cleanup(&self) {
+        if self.gnome {
+            let _ = crate::gnome::apply(None);
+        }
+    }
     fn property(&self, w: Window, name: &[u8]) -> Option<Vec<u8>> {
         let atom = self.conn.intern_atom(true, name).ok()?.reply().ok()?.atom;
         if atom == 0 {
@@ -149,6 +161,37 @@ impl Keys {
             .reply()
             .ok()
             .map(|v| v.value)
+    }
+    pub fn app_at_pointer(&self) -> u32 {
+        let Some(cursor) = self
+            .conn
+            .query_pointer(self.root)
+            .ok()
+            .and_then(|c| c.reply().ok())
+        else {
+            return 0;
+        };
+        let mut w = cursor.child;
+        // A window manager may reparent the client below its decoration.
+        for _ in 0..6 {
+            if w == 0 {
+                break;
+            }
+            if let Some(p) = self
+                .property(w, b"_NET_WM_PID")
+                .and_then(|v| v.get(..4)?.try_into().ok())
+                .map(u32::from_ne_bytes)
+            {
+                return p;
+            }
+            w = self
+                .conn
+                .query_pointer(w)
+                .ok()
+                .and_then(|c| c.reply().ok())
+                .map_or(0, |r| r.child);
+        }
+        0
     }
     pub fn active(&self) -> Active {
         let num = |w, name: &[u8]| {

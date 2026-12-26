@@ -20,16 +20,18 @@ cfg.write_text(json.dumps({'provider':'api','model':'Demo','endpoint':'http://12
 w,f=fixture()
 p=launch()
 try:
- wait(1);f.select_region(15,17);wait(.25);key(50,133,24);wait(1.25);snap('ask')
- ww,hh,x,y=wins()[0];click(x+61,y+130);wait(.95);snap('answer')
+ wait(1);f.select_region(15,17);wait(.25);other('--text');wait(1.25);snap('ask')
+ ww,hh,x,y=wins()[0];click(x+54,y+17);wait(.95);snap('answer')
  assert len(received)==1 and '250' in received[0] and '地球' in received[0],received
  ww,hh,x,y=wins()[0];click(x+60,y+hh-30);paste('你如何确定？');key(36);wait(1.3);snap('answer2')
  assert len(received)==2 and '250' not in received[-1] and '如何确定' in received[-1] and '北极点' in received[-1],received
- key(9);wait(.4);f.select_region(0,0);wait(.25)
+ key(9);wait(.4);f.select_region(15,17);wait(.25)
  key(50,133,24);wait(.7);move(194,193);wait(.43);snap('hover')
+ assert not wins(),wins()
  mouse(True);wait(.13);mouse(False);wait(1.35);snap('button')
- ww,hh,x,y=wins()[0];click(x+61,y+hh-82);wait(.85);snap('anspic')
+ ww,hh,x,y=wins()[0];click(x+54,y+17);wait(.85);snap('anspic')
  assert len(received)==3 and received[-1][1]['image_url']['url'].startswith('data:image/png;base64,'),str(received[-1])[:190]
+ assert '显示坐标' in received[-1][0]['text'],str(received[-1][0])[:300]
  print('PASS hotkeys, API streaming, context, followup and PNG')
 finally:
  end(p);server.shutdown();cfg.unlink(missing_ok=True)

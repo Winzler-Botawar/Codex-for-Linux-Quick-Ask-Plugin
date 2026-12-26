@@ -45,10 +45,10 @@ def main():
             if excerpt:
                 respond("\n".join(v for v in excerpt.values() if v and v != needle))
                 return
-    if not pid:
-        return
-    app,api = accessible(pid)
     if mode == "text":
+        if not pid:
+            return
+        app,api = accessible(pid)
         for item in reversed(list(stack(app,api,req['x'],req['y']))):
             if item.get_text_iface() and item.get_n_selections() > 0:
                 s = item.get_selection(0)
@@ -60,13 +60,23 @@ def main():
                     return
         return
     signal.alarm(0)
+    target, current = None, None
     for line in sys.stdin:
         try:
-            x,y = map(int,line.split())
+            x,y,origin = map(int,line.split())
+            if origin != target:
+                current = None
+                target = origin
+                if origin:
+                    current = accessible(origin)
+            if not current:
+                respond(None)
+                continue
+            app,api = current
             result=None
             for node in stack(app,api,x,y):
                 r=node.get_extents(api.CoordType.SCREEN)
-                if 6<=r.width<=1160 and 6<=r.height<=720:
+                if node.get_role() not in (api.Role.FRAME, api.Role.PANEL, api.Role.FILLER, api.Role.WINDOW) and 6<=r.width<=1160 and 6<=r.height<=720:
                     desc=" · ".join(str(v)[:100] for v in (node.get_localized_role_name(),node.get_name(),node.get_description()) if v)
                     result=[r.x,r.y,r.width,r.height,desc]
             respond(result)

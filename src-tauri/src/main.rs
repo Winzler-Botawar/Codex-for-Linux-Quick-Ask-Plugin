@@ -1,5 +1,6 @@
 mod capture;
 mod config;
+mod gnome;
 mod hotkeys;
 mod model;
 use config::Config;
@@ -83,6 +84,35 @@ fn close_passive(app: &AppHandle) {
         }
     }
 }
+// Keep the gap between the controls transparent and click-through on X11,
+// including on desktops without a compositing window manager.
+fn frame_shape(win: &gtk::ApplicationWindow, w: i32, h: i32) {
+    use gtk::cairo::{RectangleInt, Region};
+    use gtk::prelude::WidgetExt;
+    let mask = Region::create();
+    let add = |x: i32, y: i32, width: i32, height: i32, r: i32| {
+        if height > 2 * r {
+            let _ = mask.union_rectangle(&RectangleInt::new(x, y + r, width, height - 2 * r));
+        }
+        for i in 0..r {
+            let a = r as f64 - i as f64 - 0.5;
+            let dx = (r as f64 - ((r * r) as f64 - a * a).sqrt()).round() as i32;
+            for dy in [i, height - i - 1] {
+                let _ = mask.union_rectangle(&RectangleInt::new(x + dx, y + dy, width - 2 * dx, 1));
+            }
+        }
+    };
+    if w == 324 && (84..=190).contains(&h) {
+        add(0, 0, 108, 34, 10);
+        add(192, 0, 132, 34, 10);
+        add(0, 40, 324, h - 40, 22);
+    } else if w > 64 && h > 64 {
+        add(0, 0, w, h, 16);
+    } else {
+        return;
+    }
+    win.shape_combine_region(Some(&mask));
+}
 fn panel(app: &AppHandle, source: Source, point: (i32, i32), passive: bool) {
     close_passive(app);
     let d = app.state::<Desk>();
@@ -92,7 +122,7 @@ fn panel(app: &AppHandle, source: Source, point: (i32, i32), passive: bool) {
     }
     let key = format!("ask-{}", d.next.fetch_add(1, Ordering::Relaxed));
     let area = capture::room(point);
-    let (w, h) = (380, if source.image.is_empty() { 210 } else { 320 });
+    let (w, h) = (324, 84);
     let x = (point.0 + 16)
         .min(area.x() + area.width() - w - 8)
         .max(area.x());
@@ -120,7 +150,8 @@ fn panel(app: &AppHandle, source: Source, point: (i32, i32), passive: bool) {
         .always_on_top(true)
         .focused(!passive)
         .inner_size(w as f64, h as f64)
-        .min_inner_size(330., 166.)
+        .transparent(true)
+        .min_inner_size(324., 84.)
         .position(x as f64, y as f64)
         .on_navigation(|u| u.host_str() == Some("localhost"))
         .build();
@@ -129,10 +160,21 @@ fn panel(app: &AppHandle, source: Source, point: (i32, i32), passive: bool) {
         eprintln!("浮窗创建失败：{e}");
         return;
     }
-    if passive {
-        if let Ok(native) = build.unwrap().gtk_window() {
+    if let Ok(native) = build.unwrap().gtk_window() {
+        use gtk::prelude::WidgetExt;
+        if passive {
             gtk::prelude::GtkWindowExt::set_focus_on_map(&native, false);
         }
+        frame_shape(&native, w, h);
+        let size = std::cell::Cell::new((w, h));
+        native.connect_size_allocate(move |win, alloc| {
+            let next = (alloc.width(), alloc.height());
+            if size.replace(next) != next {
+                frame_shape(win, next.0, next.1);
+            }
+        });
+    }
+    if passive {
         let handle = app.clone();
         glib::timeout_add_local_once(Duration::from_secs(8), move || {
             let auto = handle
@@ -151,6 +193,21 @@ fn panel(app: &AppHandle, source: Source, point: (i32, i32), passive: bool) {
     }
 }
 fn trigger(app: &AppHandle, force: bool, passive: bool) {
+    if !force && !passive {
+        let a = app.clone();
+        glib::idle_add_once(move || {
+            if capture::busy() {
+                return;
+            }
+            close_passive(&a);
+            let context = a.state::<Desk>().config.lock().unwrap().context;
+            capture::pick(a, context);
+        });
+        return;
+    }
+    text_or_capture(app, force, passive)
+}
+fn text_or_capture(app: &AppHandle, force: bool, passive: bool) {
     let a = app.clone();
     glib::idle_add_once(move || {
         let desk = a.state::<Desk>();
@@ -224,7 +281,7 @@ fn trigger(app: &AppHandle, force: bool, passive: bool) {
 }
 fn refresh(d: &Desk, c: &Config) {
     if let Some(menu) = d.menu.lock().unwrap().as_ref() {
-        let _ = menu[0].set_text(format!("快速提问    {}", c.ask_key));
+        let _ = menu[0].set_text(format!("点选提问    {}", c.ask_key));
         let _ = menu[1].set_text(format!("截图提问    {}", c.capture_key));
     }
 }
@@ -280,15 +337,21 @@ fn activate(window: Window, desk: tauri::State<'_, Desk>) {
     }
 }
 #[tauri::command]
-fn grow(window: Window, height: i32, chat: bool) -> Result<(), String> {
+fn grow(window: Window, height: i32, chat: bool, compact: bool) -> Result<(), String> {
     let scale = window.scale_factor().map_err(|e| e.to_string())?;
     let pos = window
         .outer_position()
         .map_err(|e| e.to_string())?
         .to_logical::<i32>(scale);
     let a = capture::room((pos.x + 20, pos.y + 20));
-    let w = if chat { 452 } else { 380 };
-    let h = height.clamp(180, 730).min(a.height() - 14);
+    let w = if chat {
+        400
+    } else if compact {
+        324
+    } else {
+        380
+    };
+    let h = height.clamp(84, 730).min(a.height() - 14);
     let x = pos.x.min(a.x() + a.width() - w - 6).max(a.x());
     let y = pos.y.min(a.y() + a.height() - h - 6).max(a.y());
     window
@@ -371,6 +434,7 @@ fn dispatch(app: &AppHandle, msg: &str) {
         "--tray" => (),
         "--ask" => trigger(app, false, false),
         "--capture" => trigger(app, true, false),
+        "--text" => text_or_capture(app, false, false),
         "--quit" => app.exit(0),
         _ => settings(app),
     }
@@ -424,12 +488,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ])
         .setup(move |app| {
             let item = |id: &str, t: &str| MenuItem::with_id(app, id, t, true, None::<&str>);
-            let ask = item("--ask", "快速提问")?;
+            let ask = item("--ask", "点选提问")?;
             let cap = item("--capture", "截图提问")?;
+            let text = item("--text", "使用已选文字")?;
             let settings_item = item("--settings", "模型与设置…")?;
             let quit = item("--quit", "退出 Quick Ask")?;
             let sep = PredefinedMenuItem::separator(app)?;
-            let menu = Menu::with_items(app, &[&ask, &cap, &sep, &settings_item, &quit])?;
+            let menu = Menu::with_items(app, &[&ask, &cap, &text, &sep, &settings_item, &quit])?;
             let icon = app.default_window_icon().unwrap().clone();
             TrayIconBuilder::new()
                 .icon(icon)
@@ -486,6 +551,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     c.store(true, Ordering::Relaxed)
                 }
             }
+            a.state::<Desk>().keys.cleanup();
             let _ = fs::remove_file(&endpoint);
         }
         _ => (),

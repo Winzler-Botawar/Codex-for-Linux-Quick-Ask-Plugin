@@ -420,7 +420,12 @@ kbd {
   margin: 12px 0 0 -6px;
   font-size: 13px;
 }
+:root:has(.panel) {
+  background: transparent;
+}
 .panel {
+  background: var(--bg);
+  border-radius: 16px;
   flex-direction: column;
   padding: 0 13px 12px;
 }
@@ -541,6 +546,78 @@ kbd {
 .brief svg {
   width: 16px;
 }
+.launch-row {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 34px;
+  margin: 3px 0 7px;
+  cursor: move;
+}
+.launch-row .brief {
+  margin: 0;
+  padding: 0 7px;
+  gap: 4px;
+  min-width: 0;
+  width: 108px;
+  height: 34px;
+  border-radius: 10px;
+}
+.peek-tools {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--muted);
+  height: 34px;
+}
+.peek {
+  font-size: 12px;
+  height: 28px;
+  padding: 0 6px;
+}
+.peek img {
+  width: 25px;
+  height: 21px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  object-fit: cover;
+}
+.peek-tools .icon {
+  width: 25px;
+  height: 26px;
+}
+.panel.compact {
+  border: none;
+  padding: 0;
+  background: transparent;
+  border-radius: 0;
+  gap: 6px;
+}
+.compact .feed,
+.compact header {
+  display: none;
+}
+.compact .launch-row {
+  margin: 0;
+}
+.compact .brief,
+.compact .peek-tools {
+  background: var(--bg);
+  border: 1px solid var(--heavy);
+  border-radius: 10px;
+}
+.compact .peek-tools {
+  width: 132px;
+  justify-content: space-evenly;
+  cursor: default;
+}
+.launch-row .brief:hover {
+  background: var(--hover);
+}
+.compact button:focus-visible {
+  outline-offset: -2px;
+}
 .panel form {
   display: flex;
   align-items: end;
@@ -551,6 +628,9 @@ kbd {
   border: 1px solid var(--heavy);
   border-radius: 16px;
   background: var(--bg);
+}
+.compact form {
+  border-radius: 22px;
 }
 textarea {
   resize: none;

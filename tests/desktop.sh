@@ -20,7 +20,21 @@ cat > "$TEST/bus.conf" <<XML
  </policy>
 </busconfig>
 XML
-for f in api setting auto; do
+if [[ "${1:-}" == --gnome ]]; then
+ # A private dconf service is needed so Shell, media keys and the app can
+ # see the same settings without writing to the user's GNOME session.
+ cp /usr/share/dbus-1/services/ca.desrt.dconf.service "$TEST/services/"
+ mkdir -p "$TEST/home"
+ env -i PATH="$PATH" TEST="$TEST" BIN="$BIN" HOME="$TEST/home" USER="$(id -un)" \
+   XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_CACHE_HOME="$XDG_CACHE_HOME" \
+   XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" XDG_DATA_HOME="$XDG_DATA_HOME" \
+   XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=GNOME GDK_BACKEND=x11 \
+   LANG=C.UTF-8 LIBGL_ALWAYS_SOFTWARE=1 GIO_USE_VFS=local \
+   xvfb-run -a -s '-screen 0 1240x860x24 +extension GLX' \
+   dbus-run-session --config-file="$TEST/bus.conf" -- bash tests/gnome-session.sh
+ exit
+fi
+for f in api setting auto picker; do
  xvfb-run -a -s '-screen 0 1240x860x24' dbus-run-session --config-file="$TEST/bus.conf" -- bash -eu -c '
     openbox --sm-disable >"$TEST/openbox.log" 2>&1 &
     sleep .5
