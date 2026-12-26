@@ -8,7 +8,7 @@
   // full application restart. Old anonymous event handlers are harmless once
   // this renderer's later-registered handlers remove their stale UI elements.
   document.querySelectorAll(
-    "#codex-selection-explainer-action, .codex-selection-explainer-window",
+    "#codex-selection-explainer-action-group, #codex-selection-explainer-action, .codex-selection-explainer-window",
   ).forEach((element) => element.remove());
   document.querySelectorAll("style").forEach((styleElement) => {
     const content = styleElement.textContent || "";
@@ -24,6 +24,7 @@
   window.__codexSelectionExplainerVersion = RENDERER_VERSION;
 
   const BUTTON_ID = "codex-selection-explainer-action";
+  const GROUP_ID = BUTTON_ID + "-group";
   const WINDOW_CLASS = "codex-selection-explainer-window";
   const MAX_SELECTION_LENGTH = 12000;
   const MAX_CONTEXT_LENGTH = 9000;
@@ -36,6 +37,7 @@
   const katex = globalThis.katex;
   const UI_STRINGS = {
     zh: {
+      questionHint: "针对选中文字提问…",
       action: "这是什么",
       title: "这是什么",
       loading: "解释中…",
@@ -47,6 +49,7 @@
       close: "关闭",
     },
     en: {
+      questionHint: "Ask about the selection…",
       action: "What is this?",
       title: "What is this?",
       loading: "Explaining...",
@@ -58,6 +61,7 @@
       close: "Close",
     },
     ja: {
+      questionHint: "選択した内容について質問…",
       action: "これは何？",
       title: "これは何？",
       loading: "説明中...",
@@ -69,6 +73,7 @@
       close: "閉じる",
     },
     ko: {
+      questionHint: "선택한 내용에 대해 질문…",
       action: "이건 뭐예요?",
       title: "이건 뭐예요?",
       loading: "설명 중...",
@@ -80,6 +85,7 @@
       close: "닫기",
     },
     fr: {
+      questionHint: "Question sur la sélection…",
       action: "Qu'est-ce que c'est ?",
       title: "Qu'est-ce que c'est ?",
       loading: "Explication...",
@@ -91,6 +97,7 @@
       close: "Fermer",
     },
     de: {
+      questionHint: "Zur Auswahl fragen…",
       action: "Was ist das?",
       title: "Was ist das?",
       loading: "Erklärung...",
@@ -102,6 +109,7 @@
       close: "Schließen",
     },
     es: {
+      questionHint: "Pregunta sobre la selección…",
       action: "¿Qué es esto?",
       title: "¿Qué es esto?",
       loading: "Explicando...",
@@ -113,6 +121,7 @@
       close: "Cerrar",
     },
     ru: {
+      questionHint: "Спросить о выделенном…",
       action: "Что это?",
       title: "Что это?",
       loading: "Объясняем...",
@@ -124,6 +133,7 @@
       close: "Закрыть",
     },
     pt: {
+      questionHint: "Pergunte sobre a seleção…",
       action: "O que é isto?",
       title: "O que é isto?",
       loading: "Explicando...",
@@ -135,6 +145,7 @@
       close: "Fechar",
     },
     it: {
+      questionHint: "Chiedi del testo selezionato…",
       action: "Cos'è questo?",
       title: "Cos'è questo?",
       loading: "Spiegazione...",
@@ -244,7 +255,7 @@
       -webkit-user-select: text !important;
       user-select: text !important;
     }
-    #${BUTTON_ID}, .${WINDOW_CLASS} {
+    #${GROUP_ID}, .${WINDOW_CLASS} {
       --qa-bg: var(--color-background-elevated-primary-opaque, var(--color-token-main-surface-primary, light-dark(#fff, #252525)));
       --qa-fg: var(--color-token-text-primary, var(--vscode-foreground, light-dark(#191919, #ededed)));
       --qa-muted: var(--color-token-text-secondary, color-mix(in srgb, var(--qa-fg) 64%, var(--qa-bg)));
@@ -271,8 +282,70 @@
       justify-content: center;
       transition: background-color .12s, opacity .12s;
     }
-    #${BUTTON_ID} {
+    #${GROUP_ID} {
       z-index: 2147483600;
+      width: min(324px, 100vw - 16px);
+      background: none;
+      border: none;
+      pointer-events: none;
+    }
+    #${GROUP_ID} button, #${GROUP_ID} form {
+      pointer-events: auto;
+      font: inherit;
+      box-sizing: border-box;
+      color: var(--qa-fg);
+      background: var(--qa-bg);
+      border: 1px solid var(--qa-line);
+    }
+    #${GROUP_ID} form {
+      display: flex;
+      align-items: end;
+      gap: 6px;
+      width: 100%;
+      margin: 5px 0 0;
+      padding: 6px 7px 6px 13px;
+      border-radius: 21px;
+      box-shadow: 0 2px 5px #0000000a, 0 6px 20px #0002;
+    }
+    #${GROUP_ID} form:focus-within {
+      border-color: color-mix(in srgb, var(--qa-fg) 38%, transparent);
+    }
+    #${GROUP_ID} textarea {
+      flex: 1;
+      padding: 4px 0;
+      border: none;
+      background: transparent;
+      box-shadow: none;
+      outline: none;
+      min-width: 0;
+      height: 28px;
+      max-height: 128px;
+      resize: none;
+      box-sizing: border-box;
+      overflow-y: auto;
+      scrollbar-width: thin;
+      color: inherit;
+      font: inherit;
+      font-size: 13px;
+      line-height: 20px;
+    }
+    #${GROUP_ID} textarea::placeholder { color: var(--qa-muted); }
+    #${GROUP_ID} form button {
+      display: grid;
+      place-items: center;
+      width: 28px;
+      height: 28px;
+      border: none;
+      border-radius: 50%;
+      padding: 0;
+      cursor: pointer;
+      color: var(--qa-bg);
+      background: var(--qa-fg);
+    }
+    #${GROUP_ID} form button:disabled { opacity: .28; cursor: default; }
+    #${GROUP_ID} #${BUTTON_ID} {
+      width: calc(100% / 3);
+      height: 34px;
       font-size: 13px;
       font-weight: 500;
       padding: 6px 12px;
@@ -315,7 +388,7 @@
       background: transparent;
     }
     .${WINDOW_CLASS} header button { margin-left: auto; }
-    #${BUTTON_ID}:hover, .${WINDOW_CLASS} header button:hover {
+    #${GROUP_ID} #${BUTTON_ID}:hover, .${WINDOW_CLASS} header button:hover {
       color: var(--qa-fg);
       background: var(--qa-soft);
     }
@@ -399,36 +472,44 @@
   `;
   (document.head || document.documentElement).appendChild(style);
 
-  let actionButton = null;
-  let actionSnapshot = null;
+  let actionGroup = null;
   const windows = [];
 
   if (native) {
-    window.openQuickAsk = selection => openWindow({
+    window.openQuickAsk = (selection, question) => openWindow({
       selection, rect: { top: 0, left: 0, right: 0 }, context: {},
-    });
+    }, question);
   }
 
+  document.addEventListener("pointerdown", (event) => {
+    if (actionGroup && !actionGroup.contains(event.target)) removeActionButton();
+  }, true);
   document.addEventListener("mouseup", (event) => {
-    if (event.target.closest?.(`#${BUTTON_ID}`)) return;
+    if (actionGroup?.contains(event.target)) return;
     setTimeout(handleSelectionChange, 20);
   });
   document.addEventListener("selectionchange", () => {
-    if (actionButton && window.getSelection()?.isCollapsed) removeActionButton();
+    if (actionGroup && !actionGroup.contains(document.activeElement) && window.getSelection()?.isCollapsed) {
+      removeActionButton();
+    }
   });
   document.addEventListener("keyup", (event) => {
+    if (actionGroup?.contains(event.target)) return;
     if (event.key === "Escape") {
       removeActionButton();
       return;
     }
     handleSelectionChange();
   });
-  document.addEventListener("scroll", removeActionButton, true);
+  document.addEventListener("scroll", (event) => {
+    if (!actionGroup?.contains(event.target)) removeActionButton();
+  }, true);
   window.addEventListener("resize", () => {
     windows.forEach(keepWindowInsideViewport);
   });
 
   function handleSelectionChange() {
+    if (actionGroup?.contains(document.activeElement)) return;
     const snapshot = readSelectionSnapshot();
     if (!snapshot) {
       removeActionButton();
@@ -535,7 +616,7 @@
 
   function isNoiseElement(element) {
     if (
-      element.closest(`#${BUTTON_ID}, .${WINDOW_CLASS}`) ||
+      element.closest(`#${GROUP_ID}, .${WINDOW_CLASS}`) ||
       element.closest("style, script, noscript, svg, nav, header")
     ) {
       return true;
@@ -597,23 +678,60 @@
 
   function showActionButton(snapshot) {
     removeActionButton();
-    actionSnapshot = snapshot;
-    actionButton = document.createElement("button");
-    actionButton.id = BUTTON_ID;
-    actionButton.type = "button";
-    actionButton.innerHTML = askIcon;
-    actionButton.append(getUiStrings().action);
-    actionButton.addEventListener("mousedown", (event) => event.preventDefault());
-    actionButton.addEventListener("click", () => {
-      if (actionSnapshot) {
-        window.getSelection()?.removeAllRanges();
-        if (native) postNative({ selection: actionSnapshot.selection });
-        else openWindow(actionSnapshot);
-      }
+    const strings = getUiStrings();
+    const group = document.createElement("div");
+    group.id = GROUP_ID;
+    group.innerHTML = `
+      <button id="${BUTTON_ID}" type="button">${askIcon}${strings.action}</button>
+      <form>
+        <textarea rows="1" maxlength="${MAX_FOLLOWUP_LENGTH}"
+          placeholder="${strings.questionHint}" aria-label="${strings.questionHint}"></textarea>
+        <button type="submit" aria-label="${strings.ask}" title="${strings.ask}" disabled>
+          ${icon("M12 20V4m-7 7 7-7 7 7")}
+        </button>
+      </form>`;
+    actionGroup = group;
+    const button = group.querySelector("button");
+    const form = group.querySelector("form");
+    const input = group.querySelector("textarea");
+    const send = form.querySelector("button");
+    const ask = question => {
+      if (group !== actionGroup) return;
       removeActionButton();
+      window.getSelection()?.removeAllRanges();
+      if (native) postNative({ selection: snapshot.selection, question });
+      else openWindow(snapshot, question);
+    };
+    button.addEventListener("mousedown", event => event.preventDefault());
+    button.addEventListener("click", () => ask(""));
+    input.addEventListener("input", () => {
+      send.disabled = !input.value.trim();
+      input.style.height = "auto";
+      input.style.height = `${input.scrollHeight}px`;
+      positionActionButton(group, snapshot.rect);
     });
-    document.documentElement.append(actionButton);
-    positionActionButton(actionButton, snapshot.rect);
+    input.addEventListener("keydown", event => {
+      event.stopPropagation();
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        removeActionButton();
+      } else if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        form.requestSubmit();
+      }
+    });
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      const question = input.value.trim();
+      if (question) ask(question);
+    });
+    document.documentElement.append(group);
+    // Allow extra room for longer translations while preserving the 3:1 ratio.
+    if (button.scrollWidth > button.clientWidth) {
+      group.style.width = `min(${(button.scrollWidth + 16) * 3}px, 100vw - 16px)`;
+    }
+    positionActionButton(group, snapshot.rect);
   }
 
   function positionActionButton(button, rect) {
@@ -626,23 +744,24 @@
   }
 
   function removeActionButton() {
-    document.querySelectorAll(`#${BUTTON_ID}`).forEach((button) => button.remove());
-    actionButton = null;
-    actionSnapshot = null;
+    document.querySelectorAll(`#${GROUP_ID}, #${BUTTON_ID}`).forEach(el => el.remove());
+    actionGroup = null;
   }
 
-  function openWindow(snapshot) {
+  function openWindow(snapshot, customQuestion = "") {
     if (windows.length >= MAX_WINDOWS) {
       return;
     }
     const strings = getUiStrings();
+    const question = customQuestion || strings.action;
+    const title = customQuestion ? "Quick Ask" : strings.title;
     const win = document.createElement("section");
     win.className = WINDOW_CLASS;
     win.setAttribute("role", "dialog");
-    win.setAttribute("aria-label", strings.title);
+    win.setAttribute("aria-label", title);
     win.innerHTML = `
       <header>
-        ${askIcon}${strings.title}
+        ${askIcon}${title}
         <button type="button" title="${strings.close}" aria-label="${strings.close}">${icon("M6 6l12 12M18 6 6 18")}</button>
       </header>
       <div class="body">
@@ -665,6 +784,12 @@
     `;
     win.querySelector(".quote").textContent = snapshot.selection;
     const output = win.querySelector(".output");
+    if (customQuestion) {
+      const bubble = document.createElement("div");
+      bubble.className = "turn-user";
+      bubble.textContent = customQuestion;
+      output.before(bubble);
+    }
     const close = win.querySelector("header button");
     const followUpForm = win.querySelector(".follow-up");
     const followUpInput = followUpForm.querySelector("input");
@@ -692,6 +817,10 @@
     } else enableDrag(win, win.querySelector("header"));
     document.documentElement.append(win);
     positionWindow(win, snapshot.rect);
+    if (customQuestion) {
+      const body = win.querySelector(".body");
+      body.scrollTop = body.scrollHeight;
+    }
     windows.push(win);
     for (const panel of windows) panel.style.zIndex = "";
 
@@ -699,12 +828,12 @@
     runWindowRequest({
       snapshot,
       history,
-      question: strings.action,
+      question,
       output,
-      loadingText: strings.loading,
+      loadingText: customQuestion ? strings.asking : strings.loading,
     }).then((text) => {
       if (text) {
-        history.push({ question: strings.action, answer: text });
+        history.push({ question, answer: text });
       }
     }).finally(() => {
       setWindowBusy(followUpForm, false);
@@ -862,7 +991,7 @@
         },
         question,
         history,
-        outputLanguage: "input",
+        outputLanguage: question === getUiStrings().action ? "input" : "question",
       },
       onDelta,
     );

@@ -12,7 +12,7 @@ const DEFAULT_CONFIG_PATH = path.join(PROJECT_ROOT, "config.json");
 const DEFAULT_WORKSPACE = path.join(PROJECT_ROOT, "workspace");
 const DEFAULT_TIMEOUT_MS = 120000;
 const CDP_TIMEOUT_MS = 8000;
-const RENDERER_VERSION = "0.1.5";
+const RENDERER_VERSION = "0.1.6";
 
 const args = parseArgs(process.argv.slice(2));
 const API_PORT = Number(args.port || 34891);
@@ -447,16 +447,21 @@ function buildExplanationPrompt(request) {
     : [];
   const conversation = limitText(context.conversation, 12000);
   const nearby = limitText(context.nearby, 6000);
-  const languageInstruction = outputLanguage === "input"
+  const languageInstruction = outputLanguage === "question"
+    ? "优先遵照问题中指定的回答语言，否则使用用户提问的语言"
+    : outputLanguage === "input"
     ? `与划选文字的语言保持一致；如果划选文字是代码、标识符或没有明显自然语言，则使用当前界面语言 ${uiLanguage} 回答`
     : `使用 ${outputLanguage} 回答`;
   const prompt = [
     "你是 Codex 桌面端的划词解释助手。",
     "回答要求：",
     `- 回答语言：${languageInstruction}`,
+    outputLanguage === "question"
+      ? "- 围绕所选文本直接回答用户的具体问题，不需要先做默认解释。"
+      : "- 解释所选文字的含义。",
     conversation || nearby
       ? "- 结合当前 Codex 对话上下文和选区附近文本来理解划选文字。"
-      : "- 直接解释选中文字，无需提及对话上下文缺失。",
+      : "- 无需提及对话上下文缺失。",
     "- 先给出结论，再用 2 到 4 句简短说明。",
     "- 如果这是对之前回答的追问，直接回答当前追问，并结合浮窗内的问答历史；不要机械重复之前的回答。",
     "- 如果语境不完整，明确说明哪些部分是推测。",

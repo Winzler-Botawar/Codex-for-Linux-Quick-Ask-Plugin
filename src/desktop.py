@@ -8,6 +8,7 @@ import sys
 import subprocess
 import threading
 
+import cairo
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Wnck", "3.0")
@@ -47,7 +48,7 @@ def position(win, x, y, width, height):
 
 
 class Panel:
-    def __init__(self, selection):
+    def __init__(self, selection, question=""):
         self.window = Gtk.Window(title="Quick Ask")
         self.window.set_decorated(False)
         self.window.set_keep_above(True)
@@ -64,7 +65,7 @@ class Panel:
         manager.register_script_message_handler("quickAsk")
         self.web = WebKit2.WebView.new_with_user_content_manager(manager)
         self.web.set_background_color(Gdk.RGBA(0, 0, 0, 0))
-        self.web.connect("load-changed", self.loaded, selection)
+        self.web.connect("load-changed", self.loaded, selection, question)
         self.window.add(self.web)
         _, x, y = pointer.get_position()
         position(self.window, x, y, 400, 460)
@@ -79,10 +80,11 @@ class Panel:
             return True
         return False
 
-    def loaded(self, web, event, selection):
+    def loaded(self, web, event, selection, question):
         if event == WebKit2.LoadEvent.FINISHED:
             lang = GLib.get_language_names()[0].split(".")[0].replace("_", "-")
-            self.js("document.documentElement.lang=" + json.dumps(lang) + ";window.openQuickAsk(" + json.dumps(selection[:12000]) + ")")
+            args = json.dumps([selection[:12000], question])
+            self.js(f"document.documentElement.lang={json.dumps(lang)};window.openQuickAsk(...{args})")
 
     def js(self, script):
         if self in panels:
@@ -105,7 +107,7 @@ class Panel:
             _, x, y = pointer.get_position()
             self.window.begin_move_drag(1, x, y, Gdk.CURRENT_TIME)
         elif data.get("selection") and len(panels) < 12:
-            Panel(data["selection"])
+            Panel(data["selection"], data.get("question", ""))
         elif "request" in data:
             threading.Thread(target=self.explain, args=(int(data["id"]), data["request"]),
                              daemon=True).start()
@@ -133,30 +135,107 @@ class Panel:
 
 
 class SelectionAction:
+    BUTTON_WIDTH = 108
+    WIDTH = 3 * BUTTON_WIDTH
+
     def __init__(self):
         self.epoch = 0
         self.source = None
         self.watched = None
         self.user_time = Gdk.Atom.intern("_NET_WM_USER_TIME", False)
+        self.selection = None
+        # Keep the passive preview unfocused. Only after clicking the text box
+        # do we move the controls into a window that accepts keyboard input.
         self.popup = Gtk.Window(type=Gtk.WindowType.POPUP)
-        # Only the rounded button should paint a background, not its X11 host.
-        visual = self.popup.get_screen().get_rgba_visual()
-        if visual:
-            self.popup.set_visual(visual)
-        self.popup.set_app_paintable(True)
         self.popup.set_accept_focus(False)
-        self.popup.set_keep_above(True)
-        label = "这是什么" if GLib.get_language_names()[0].startswith("zh") else "What is this?"
-        self.button = Gtk.Button(label=label)
+        self.editor = Gtk.Window(title="Quick Ask")
+        self.editor.set_decorated(False)
+        self.editor.set_skip_taskbar_hint(True)
+        self.editor.set_skip_pager_hint(True)
+        self.editor.set_type_hint(Gdk.WindowTypeHint.UTILITY)
+        self.editor.connect("key-press-event", self.key_press)
+        self.editor.connect("delete-event", self.cancel_editor)
+        self.editor.connect("focus-out-event", self.cancel_editor)
+        for win in (self.popup, self.editor):
+            visual = win.get_screen().get_rgba_visual()
+            if visual:
+                win.set_visual(visual)
+            win.set_app_paintable(True)
+            win.set_keep_above(True)
+            win.set_resizable(False)
+            win.connect("size-allocate", self.layout)
+
+        zh = GLib.get_language_names()[0].startswith("zh")
+        self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+        self.box.set_size_request(self.WIDTH, -1)
+        self.popup.add(self.box)
+        self.button = Gtk.Button(label="这是什么" if zh else "What is this?")
+        self.button.set_halign(Gtk.Align.START)
+        self.button.set_size_request(self.BUTTON_WIDTH, 34)
+        self.button.set_can_focus(False)
         self.button.connect("clicked", self.click)
+        self.box.pack_start(self.button, False, False, 0)
+
+        self.bar = Gtk.Box(spacing=6)
+        self.bar.set_name("composer")
+        self.box.pack_start(self.bar, False, False, 0)
+        overlay = Gtk.Overlay()
+        self.bar.pack_start(overlay, True, True, 0)
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.EXTERNAL)
+        scroll.set_overlay_scrolling(False)
+        scroll.set_propagate_natural_height(True)
+        scroll.set_valign(Gtk.Align.CENTER)
+        overlay.add(scroll)
+        self.input = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, accepts_tab=False)
+        self.input.connect("button-press-event", self.begin_edit)
+        self.popup.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+        self.popup.connect("button-press-event", self.begin_edit)
+        self.buffer = self.input.get_buffer()
+        self.buffer.connect("changed", self.update)
+        scroll.add(self.input)
+        hint = "针对选中文字提问…" if zh else "Ask about the selection…"
+        self.input.get_accessible().set_name(hint)
+        self.hint = Gtk.Label(label=hint, xalign=0)
+        self.hint.set_no_show_all(True)
+        overlay.add_overlay(self.hint)
+        overlay.set_overlay_pass_through(self.hint, True)
+        self.send = Gtk.Button()
+        arrow = Gtk.DrawingArea()
+        arrow.set_size_request(16, 16)
+        arrow.connect("draw", self.draw_arrow)
+        self.send.add(arrow)
+        self.send.set_name("send")
+        self.send.set_can_focus(False)
+        self.send.set_valign(Gtk.Align.END)
+        self.send.set_tooltip_text("发送 (Enter)" if zh else "Send (Enter)")
+        self.send.get_accessible().set_name("发送" if zh else "Send")
+        self.send.connect("clicked", self.submit)
+        self.bar.pack_end(self.send, False, False, 0)
         css = Gtk.CssProvider()
         css.load_from_data(b"""
             window, window decoration { background: transparent; box-shadow: none; border: none; }
-            button { padding: 5px 12px; font-size: 13px; border-radius: 9px; box-shadow: none; }
+            button { padding: 4px 9px; font-size: 13px; border-radius: 10px; box-shadow: none;
+                     background: @theme_base_color; color: @theme_text_color;
+                     border: 1px solid alpha(@theme_text_color,.16); }
+            button:hover { background: mix(@theme_base_color,@theme_text_color,.08); }
+            #composer { padding: 6px 7px 6px 13px; border-radius: 21px;
+                        background: @theme_base_color; border: 1px solid alpha(@theme_text_color,.18); }
+            #composer.editing { border-color: alpha(@theme_text_color,.45); }
+            textview, textview text, label { background: transparent; color: @theme_text_color;
+                                            font-size: 13px; }
+            label { color: alpha(@theme_text_color,.58); }
+            #send { padding: 0; border: none; min-width: 28px; min-height: 28px;
+                    border-radius: 50%; color: @theme_base_color; background: @theme_text_color; }
+            #send:disabled { opacity: .28; }
+            #send:hover { opacity: .80; }
         """)
-        self.popup.get_style_context().add_provider(css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-        self.button.get_style_context().add_provider(css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-        self.popup.add(self.button)
+        for widget in (self.popup, self.editor, self.button, self.input, self.bar, self.hint, self.send):
+            widget.get_style_context().add_provider(css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        line = self.input.create_pango_layout("Ag汉").get_pixel_size()[1]
+        scroll.set_min_content_height(line)
+        scroll.set_max_content_height(6 * line)
+        self.update()
         primary.connect("owner-change", self.changed)
         screen.connect("active-window-changed", self.focus_changed)
         Gdk.Event.handler_set(self.dispatch)
@@ -179,17 +258,58 @@ class SelectionAction:
                 self.watched.set_events(self.watched.get_events() & ~Gdk.EventMask.PROPERTY_CHANGE_MASK)
             self.watched = None
 
+    def draw_arrow(self, widget, cr):
+        ctx = self.send.get_style_context()
+        Gdk.cairo_set_source_rgba(cr, ctx.get_color(ctx.get_state()))
+        cr.translate(widget.get_allocated_width() / 2, widget.get_allocated_height() / 2)
+        cr.set_line_width(1.8)
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.set_line_join(cairo.LINE_JOIN_ROUND)
+        cr.move_to(0, 6)
+        cr.line_to(0, -6)
+        cr.move_to(-5, -1)
+        cr.line_to(0, -6)
+        cr.line_to(5, -1)
+        cr.stroke()
+
+    def layout(self, win, allocation):
+        if self.box.get_parent() != win or not win.get_realized():
+            return
+        # The empty area to the right of the action must pass clicks through.
+        region = cairo.Region()
+        for widget in (self.button, self.bar):
+            a = widget.get_allocation()
+            region.union(cairo.RectangleInt(a.x, a.y, a.width, a.height))
+        win.input_shape_combine_region(region)
+        if win == self.editor and self.selection:
+            x, y = self.origin
+            area = display.get_monitor_at_point(x, y).get_workarea()
+            win.move(x, max(area.y, min(y, area.y + area.height - allocation.height)))
+
     def cancel(self):
-        # Invalidate a pending show as well as an already visible action.
         self.epoch += 1
         self.hide()
         self.source = None
+        if self.selection is not None:
+            self.selection = None
+            self.editor.hide()
+            self.editor.remove(self.box)
+            self.popup.add(self.box)
+            self.bar.get_style_context().remove_class("editing")
+            self.buffer.set_text("")
+
+    def cancel_editor(self, *_):
+        if self.selection:
+            self.cancel()
+        return True
 
     def focus_changed(self, *_):
-        if self.source != active_chat():
+        if not self.selection and self.source != active_chat():
             self.cancel()
 
     def changed(self, clipboard, event):
+        if self.selection:
+            return  # Selecting part of a draft also changes PRIMARY.
         self.cancel()
         self.source = active_chat()
         if self.source and event.owner:
@@ -211,7 +331,7 @@ class SelectionAction:
         _, x, y, mask = Gdk.get_default_root_window().get_device_position(pointer)
         if mask & Gdk.ModifierType.BUTTON1_MASK:
             return True
-        position(self.popup, x, y, 108, 34)
+        position(self.popup, x, y, self.WIDTH, 81)
         self.popup.show_all()
         GLib.timeout_add_seconds(7, self.dismiss, epoch)
         return False
@@ -222,13 +342,76 @@ class SelectionAction:
         return False
 
     def click(self, *_):
-        self.hide()
-        if self.source and self.source == active_chat():
-            primary.request_text(self.selected, self.epoch)
+        if self.selection:
+            self.open_panel("")
+        else:
+            self.read_selection(False)
 
-    def selected(self, clipboard, text, epoch):
-        if epoch == self.epoch and self.source == active_chat() and text and text.strip() and len(panels) < 12:
+    def begin_edit(self, widget, event):
+        if self.selection is not None:
+            return False
+        if event.y_root < self.popup.get_position()[1] + self.bar.get_allocation().y:
+            return False
+        if event.button == 1:
+            self.read_selection(True)
+        return True
+
+    def read_selection(self, edit):
+        if self.source and self.source == active_chat():
+            primary.request_text(self.selected, (self.epoch, edit))
+
+    def selected(self, clipboard, text, state):
+        epoch, edit = state
+        if epoch != self.epoch or self.selection or self.source != active_chat():
+            return
+        if not text or not text.strip() or len(panels) >= 12:
+            self.cancel()
+            return
+        if not edit:
+            self.cancel()
             Panel(text.strip())
+            return
+
+        self.epoch += 1  # The preview timeout must never erase a draft.
+        self.selection = text.strip()[:12000]
+        self.origin = self.popup.get_position()
+        self.hide()
+        self.popup.remove(self.box)
+        self.editor.add(self.box)
+        self.bar.get_style_context().add_class("editing")
+        self.editor.move(*self.origin)
+        self.editor.show_all()
+        self.input.grab_focus()
+        self.editor.present()
+
+    def update(self, *_):
+        text = self.buffer.props.text
+        self.hint.set_visible(not text)
+        self.send.set_sensitive(bool(text.strip()))
+
+    def key_press(self, win, event):
+        if event.keyval not in (Gdk.KEY_Escape, Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            return False
+        if event.state & Gdk.ModifierType.SHIFT_MASK and event.keyval != Gdk.KEY_Escape:
+            return False
+        # Let the IME confirm a candidate before treating Enter as send.
+        if self.input.im_context_filter_keypress(event):
+            return True
+        if event.keyval == Gdk.KEY_Escape:
+            self.cancel()
+        else:
+            self.submit()
+        return True
+
+    def submit(self, *_):
+        question = self.buffer.props.text.strip()
+        if question and self.selection:
+            self.open_panel(question)
+
+    def open_panel(self, question):
+        selection = self.selection
+        self.cancel()
+        Panel(selection, question)
 
 
 if __name__ == "__main__":

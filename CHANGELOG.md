@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.6 - 2026-12-26
+
+- Ask a custom question about selected text directly from the selection menu. The field grows to six lines.
+- Keep the first question in follow-up history. Clear the selection menu when the user dismisses it.
+
 ## 0.1.5 - 2026-12-26
 
 - Add a standalone X11 selection button and panel for the official ChatGPT Linux app.
