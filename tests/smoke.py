@@ -65,4 +65,10 @@ def cursor():
  x.XFree(ptr)
  print('cursor',res,flush=True)
  return res
-help_shape=(40,40,3,12)
+def badge():
+ lines=subprocess.check_output(['xwininfo','-root','-tree'],text=True).splitlines()
+ return any('"Quick Ask · ?"' in line and ' 10x12+' in line for line in lines)
+def native_drag(start,end):
+ move(*start);wait(.12);mouse(1);wait(.14)
+ move((start[0]+end[0])//2,(start[1]+end[1])//2);wait(.1)
+ move(*end);wait(.24)

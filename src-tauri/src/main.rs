@@ -1,8 +1,10 @@
+mod badge;
 mod capture;
 mod config;
 mod gnome;
 mod hotkeys;
 mod model;
+mod visual;
 use config::Config;
 use gtk::{gdk, glib};
 use hotkeys::Keys;
@@ -164,6 +166,21 @@ fn panel(app: &AppHandle, source: Source, point: (i32, i32), passive: bool) {
         use gtk::prelude::WidgetExt;
         if passive {
             gtk::prelude::GtkWindowExt::set_focus_on_map(&native, false);
+        } else {
+            // X11 sends the selection click outside GTK. Present a manual
+            // panel with a fresh server timestamp so Mutter focuses it.
+            use gtk::prelude::{Cast, GtkWindowExt, WidgetExtManual};
+            native.add_events(gdk::EventMask::PROPERTY_CHANGE_MASK);
+            native.connect_map(|win| {
+                if let Some(surface) = win
+                    .window()
+                    .and_then(|s| s.downcast::<gdkx11::X11Window>().ok())
+                {
+                    let time = gdkx11::functions::x11_get_server_time(&surface);
+                    surface.set_user_time(time);
+                    win.present_with_time(time);
+                }
+            });
         }
         frame_shape(&native, w, h);
         let size = std::cell::Cell::new((w, h));

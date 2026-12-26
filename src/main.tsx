@@ -244,7 +244,7 @@ function Preferences({ boot }: { boot: Boot }) {
         </div>
         <div className="ver">
           <span className="dot" />
-          Linux&nbsp; · &nbsp;v0.1.1
+          Linux&nbsp; · &nbsp;v0.1.2
         </div>
       </aside>
       <main>
@@ -386,7 +386,7 @@ function Preferences({ boot }: { boot: Boot }) {
               <div className="option">
                 <div>
                   <b>点选提问</b>
-                  <small>出现问号光标后，点击控件或拖动框选。</small>
+                  <small>出现小问号后，划选文字或单击控件。</small>
                 </div>
                 <Key value={c.askKey} change={(askKey) => edit({ askKey })} />
               </div>
@@ -438,9 +438,9 @@ function Preferences({ boot }: { boot: Boot }) {
               <div className="note">
                 <MousePointer2 />
                 <div>
-                  <b>点选或框选</b>
+                  <b>划词与点选</b>
                   <small>
-                    单击高亮控件，或拖动框选。应用没有提供控件信息时，单击会截取鼠标附近的矩形。只发送预览中的图片。
+                    在原应用里拖动选中文字，或单击要提问的控件。需要手动框选时，请使用截图提问。发送前可预览选区。
                   </small>
                 </div>
               </div>

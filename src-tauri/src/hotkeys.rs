@@ -172,6 +172,7 @@ impl Keys {
             return 0;
         };
         let mut w = cursor.child;
+        let mut pid = 0;
         // A window manager may reparent the client below its decoration.
         for _ in 0..6 {
             if w == 0 {
@@ -182,7 +183,7 @@ impl Keys {
                 .and_then(|v| v.get(..4)?.try_into().ok())
                 .map(u32::from_ne_bytes)
             {
-                return p;
+                pid = p;
             }
             w = self
                 .conn
@@ -191,7 +192,7 @@ impl Keys {
                 .and_then(|c| c.reply().ok())
                 .map_or(0, |r| r.child);
         }
-        0
+        pid
     }
     pub fn active(&self) -> Active {
         let num = |w, name: &[u8]| {
@@ -215,8 +216,7 @@ impl Keys {
             .map(|v| {
                 String::from_utf8_lossy(&v)
                     .split('\0')
-                    .filter(|v| !v.is_empty())
-                    .next_back()
+                    .rfind(|v| !v.is_empty())
                     .unwrap_or("")
                     .chars()
                     .take(70)

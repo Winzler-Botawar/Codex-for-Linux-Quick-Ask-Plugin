@@ -32,6 +32,16 @@ try:
  ww,hh,x,y=wins()[0];click(x+54,y+17);wait(.85);snap('anspic')
  assert len(received)==3 and received[-1][1]['image_url']['url'].startswith('data:image/png;base64,'),str(received[-1])[:190]
  assert '显示坐标' in received[-1][0]['text'],str(received[-1][0])[:300]
+ key(9);wait(.45)
+ f.grab_focus();f.select_region(15,17);wait(.18)
+ key(50,133,24);wait(.45)
+ native_drag((90,145),(202,145))
+ bounds=f.get_selection_bounds()
+ assert bounds and bounds!=(15,17) and not wins()
+ expected=f.get_text()[bounds[0]:bounds[1]]
+ mouse(0);wait(1.3)
+ ww,hh,x,y=wins()[0];click(x+54,y+17);wait(.95)
+ assert len(received)==4 and isinstance(received[-1],str) and expected in received[-1] and '地球' in received[-1],str(received[-1])[:260]
  print('PASS hotkeys, API streaming, context, followup and PNG')
 finally:
  end(p);server.shutdown();cfg.unlink(missing_ok=True)

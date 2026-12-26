@@ -252,7 +252,7 @@ fn codex(
         let mut rpc =
             |payload: Value| writeln!(stdin, "{payload}").map_err(|_| "无法连接 Codex".to_string());
         rpc(
-            json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"quick-ask-desktop","version":"0.1.1"}}}),
+            json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"quick-ask-desktop","version":"0.1.2"}}}),
         )?;
         let start = std::time::Instant::now();
         let mut streamed = false;

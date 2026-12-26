@@ -14,6 +14,10 @@ try:
  assert wins() and w.is_active()
  f.select_region(0,0);wait(.5);snap('autoDismiss')
  assert not wins()
+ key(50,133,24);wait(.45);native_drag((49,145),(185,145))
+ assert not wins()
+ mouse(0);wait(1.6)
+ assert len(wins())==1 and not w.is_active(),wins()
  print('PASS automatic prompt and deselection')
 finally:
  end(p);cfg.unlink(missing_ok=True)
