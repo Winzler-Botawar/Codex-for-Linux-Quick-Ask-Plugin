@@ -3,14 +3,15 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
-    io::{BufRead, BufReader, Write},
-    process::{Child, Command, Stdio},
+    io::{BufRead, BufReader, Read, Write},
+    path::{Path, PathBuf},
+    process::{Child, ChildStdin, Command, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc,
+        mpsc, Arc, Mutex,
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tauri::ipc::Channel;
 
@@ -162,25 +163,53 @@ fn api(
     Ok(())
 }
 
-fn cli() -> std::path::PathBuf {
-    let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap());
-    for path in std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-        .filter(|p| p.is_absolute())
-        .chain([home.join(".local/bin"), home.join(".cargo/bin")])
-    {
-        if path.join("codex").is_file() {
-            return path.join("codex");
+// A GUI login often has a different PATH than an interactive shell. A
+// codex file may just be an npm shim whose Node runtime cannot start it.
+fn candidates() -> Vec<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    let mut paths = Vec::new();
+    let mut add = |dir: PathBuf| {
+        let path = dir.join("codex");
+        if path.is_absolute()
+            && !paths.contains(&path)
+            && path
+                .metadata()
+                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        {
+            paths.push(path);
+        }
+    };
+    for dir in std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()) {
+        add(dir);
+    }
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        add(home.join(".local/bin"));
+        add(home.join(".cargo/bin"));
+        let nvm = std::env::var_os("NVM_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".nvm"));
+        let mut nodes = std::fs::read_dir(nvm.join("versions/node"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .collect::<Vec<_>>();
+        nodes.sort_by_cached_key(|dir| {
+            std::cmp::Reverse(
+                dir.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .trim_start_matches('v')
+                    .split('.')
+                    .filter_map(|n| n.parse::<u32>().ok())
+                    .collect::<Vec<_>>(),
+            )
+        });
+        for dir in nodes {
+            add(dir.join("bin"))
         }
     }
-    let mut nodes = std::fs::read_dir(home.join(".nvm/versions/node"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path().join("bin/codex"))
-        .filter(|p| p.is_file())
-        .collect::<Vec<_>>();
-    nodes.sort();
-    nodes.pop().unwrap_or_else(|| "codex".into())
+    paths
 }
 fn stop(child: &mut Child) {
     if child.try_wait().ok().flatten().is_none() {
@@ -198,75 +227,100 @@ fn stop(child: &mut Child) {
     }
     let _ = child.wait();
 }
-fn codex(
-    c: &Config,
-    s: &Source,
-    text: &str,
-    cancel: &AtomicBool,
-    send: &mut dyn FnMut(&str) -> Result<(), String>,
-) -> Result<(), String> {
-    use std::os::unix::process::CommandExt;
-    let tmp = tempfile::Builder::new()
-        .prefix("quick-ask-")
-        .tempdir()
-        .map_err(|_| "临时目录不可用")?;
-    let mut input = vec![json!({"type":"text","text":text})];
-    if !s.image.is_empty() {
-        let path = tmp.path().join("selection.png");
-        std::fs::write(
-            &path,
-            STANDARD.decode(&s.image).map_err(|_| "截图数据错误")?,
-        )
-        .map_err(|_| "无法准备图片")?;
-        input.push(json!({"type":"localImage","path":path}));
+struct Server {
+    child: Child,
+    stdin: ChildStdin,
+    messages: mpsc::Receiver<Value>,
+    diagnostic: mpsc::Receiver<&'static str>,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        stop(&mut self.child);
     }
-    let bin = cli();
-    let path = format!(
-        "{}:{}",
-        bin.parent().unwrap_or(tmp.path()).display(),
-        std::env::var("PATH").unwrap_or_default()
-    );
-    let mut child = Command::new(bin)
-        .args(["app-server", "--stdio"])
-        .env("PATH", path)
-        .current_dir(tmp.path())
-        .process_group(0)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| "无法启动 Codex CLI，请安装并登录，或改用兼容接口")?;
-    let mut stdin = child.stdin.take().unwrap();
-    let stdout = child.stdout.take().unwrap();
-    let (tx, rx) = std::sync::mpsc::sync_channel(50);
-    thread::spawn(move || {
-        for l in BufReader::new(stdout).lines().map_while(Result::ok) {
-            if let Ok(v) = serde_json::from_str::<Value>(&l) {
-                if tx.send(v).is_err() {
-                    break;
+}
+
+fn startup_hint(log: &str) -> &'static str {
+    if log.contains("Missing optional dependency") {
+        "缺少 Codex 平台依赖，请检查 CLI 安装"
+    } else if log.contains("SyntaxError:") && (log.contains("codex.js") || log.contains("Node.js"))
+    {
+        "当前 Node.js 无法运行 Codex，请检查 Node.js 版本"
+    } else if log.contains("node") && (log.contains("No such file") || log.contains("not found")) {
+        "找不到 Codex 所需的 Node.js"
+    } else {
+        "请检查 Codex CLI 安装和版本"
+    }
+}
+
+impl Server {
+    fn spawn(bin: &Path, cwd: &Path) -> Result<Self, String> {
+        use std::os::unix::process::CommandExt;
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let dirs = bin
+            .parent()
+            .into_iter()
+            .map(Path::to_owned)
+            .chain(std::env::split_paths(&path));
+        let mut child = Command::new(bin)
+            .arg("app-server")
+            .env(
+                "PATH",
+                std::env::join_paths(dirs).map_err(|_| "CLI 路径无效")?,
+            )
+            .current_dir(cwd)
+            .process_group(0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("无法启动 Codex CLI（{e}）"))?;
+        let stdin = child.stdin.take().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let mut stderr = child.stderr.take().unwrap();
+        // Never expose raw stderr to the UI or logs. Only classify a bounded
+        // prefix, then drain the pipe so a noisy CLI cannot stall the answer.
+        let (diag_tx, diagnostic) = mpsc::channel();
+        thread::spawn(move || {
+            let mut preview = Vec::new();
+            let _ = stderr.by_ref().take(4096).read_to_end(&mut preview);
+            let _ = diag_tx.send(startup_hint(&String::from_utf8_lossy(&preview)));
+            let _ = std::io::copy(&mut stderr, &mut std::io::sink());
+        });
+        let (tx, messages) = mpsc::sync_channel(50);
+        thread::spawn(move || {
+            for l in BufReader::new(stdout).lines().map_while(Result::ok) {
+                if let Ok(v) = serde_json::from_str::<Value>(&l) {
+                    if tx.send(v).is_err() {
+                        break;
+                    }
                 }
             }
-        }
-    });
-    let result = (|| {
-        let mut rpc =
-            |payload: Value| writeln!(stdin, "{payload}").map_err(|_| "无法连接 Codex".to_string());
-        rpc(
-            json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"quick-ask-desktop","version":"0.1.2"}}}),
-        )?;
-        let start = std::time::Instant::now();
-        let mut streamed = false;
+        });
+        Ok(Self {
+            child,
+            stdin,
+            messages,
+            diagnostic,
+        })
+    }
+    fn rpc(&mut self, payload: Value) -> Result<(), String> {
+        writeln!(self.stdin, "{payload}").map_err(|_| "无法写入 Codex CLI".to_string())
+    }
+    fn read(&mut self, cancel: &AtomicBool, deadline: Instant) -> Result<Value, String> {
         loop {
             if cancel.load(Ordering::Relaxed) {
                 return Err("已停止".into());
             }
-            if start.elapsed() > Duration::from_secs(150) {
-                return Err("模型响应超时".into());
+            if Instant::now() >= deadline {
+                return Err("Codex 响应超时".into());
             }
-            let v = match rx.recv_timeout(Duration::from_millis(100)) {
+            let v = match self.messages.recv_timeout(Duration::from_millis(100)) {
                 Ok(v) => v,
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
-                _ => return Err("Codex 已断开，请检查登录状态".into()),
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err("Codex CLI 进程已断开".into())
+                }
             };
             if v.get("error").is_some() {
                 return Err(format!(
@@ -277,62 +331,133 @@ fn codex(
                 ));
             }
             if v.get("method").is_some() && v.get("id").is_some() {
-                rpc(
-                    json!({"id":v["id"],"error":{"code":-32601,"message":"No tool requests permitted"}}),
-                )?;
+                self.rpc(json!({"id":v["id"],"error":{"code":-32601,"message":"No tool requests permitted"}}))?;
                 continue;
             }
-            match v["id"].as_i64() {
-                Some(1) => {
-                    let mut params = json!({"cwd":tmp.path(),"ephemeral":true,"sandbox":"read-only","approvalPolicy":"never"});
-                    if !c.codex_model.trim().is_empty() {
-                        params["model"] = json!(c.codex_model.trim())
-                    }
-                    rpc(json!({"id":2,"method":"thread/start","params":params}))?;
+            return Ok(v);
+        }
+    }
+    fn initialize(&mut self, cancel: &AtomicBool) -> Result<(), String> {
+        self.rpc(json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"quick-ask-desktop","version":env!("CARGO_PKG_VERSION")}}}))?;
+        let end = Instant::now() + Duration::from_secs(8);
+        loop {
+            let v = self.read(cancel, end)?;
+            if v["id"] == 1 {
+                if !v["result"].is_object() {
+                    return Err("Codex 初始化响应无效".into());
                 }
-                Some(2) => {
-                    let id = v["result"]["thread"]["id"]
-                        .as_str()
-                        .ok_or("未能创建临时对话")?;
-                    rpc(
-                        json!({"id":3,"method":"turn/start","params":{"threadId":id,"input":input,"approvalPolicy":"never","sandboxPolicy":{"type":"readOnly"}}}),
-                    )?;
-                }
-                _ => {}
-            }
-            let p = &v["params"];
-            match v["method"].as_str().unwrap_or("") {
-                "item/agentMessage/delta" => {
-                    if let Some(part) = p["delta"].as_str() {
-                        send(part)?;
-                        streamed = true
-                    }
-                }
-                "item/completed" if !streamed && p["item"]["type"] == "agentMessage" => {
-                    if let Some(full) = p["item"]["text"].as_str() {
-                        send(full)?;
-                        streamed = true
-                    }
-                }
-                "turn/completed" => {
-                    return if p["turn"]["status"] == "completed" {
-                        Ok(())
-                    } else {
-                        Err(format!(
-                            "Codex 未完成回答，{:.210}",
-                            p["turn"]["error"]["message"]
-                                .as_str()
-                                .unwrap_or("检查模型和登录状态")
-                        ))
-                    }
-                }
-                _ => (),
+                return self.rpc(json!({"method":"initialized","params":{}}));
             }
         }
-    })();
-    drop(stdin);
-    stop(&mut child);
-    result
+    }
+    fn connect(cwd: &Path, cancel: &AtomicBool) -> Result<Self, String> {
+        static LAST_OK: Mutex<Option<PathBuf>> = Mutex::new(None);
+        let mut paths = candidates();
+        if let Some(last) = LAST_OK.lock().unwrap().as_ref() {
+            if let Some(i) = paths.iter().position(|p| p == last) {
+                paths[..=i].rotate_right(1);
+            }
+        }
+        let mut failure = "未找到可执行的 Codex CLI，请检查安装路径".to_owned();
+        // Retry only the handshake. No selection, image or prompt is supplied
+        // until one CLI has initialized. Never replay a submitted turn.
+        for bin in paths {
+            if cancel.load(Ordering::Relaxed) {
+                return Err("已停止".into());
+            }
+            let mut server = match Self::spawn(&bin, cwd) {
+                Ok(s) => s,
+                Err(e) => {
+                    failure = e;
+                    continue;
+                }
+            };
+            if let Err(e) = server.initialize(cancel) {
+                if cancel.load(Ordering::Relaxed) {
+                    return Err("已停止".into());
+                }
+                let hint = server
+                    .diagnostic
+                    .recv_timeout(Duration::from_millis(80))
+                    .unwrap_or("请检查 CLI 安装和版本");
+                failure = format!("Codex CLI 启动失败（{}），{e}。{hint}", bin.display());
+                continue;
+            }
+            *LAST_OK.lock().unwrap() = Some(bin);
+            return Ok(server);
+        }
+        Err(failure)
+    }
+}
+fn codex(
+    c: &Config,
+    s: &Source,
+    text: &str,
+    cancel: &AtomicBool,
+    send: &mut dyn FnMut(&str) -> Result<(), String>,
+) -> Result<(), String> {
+    let tmp = tempfile::Builder::new()
+        .prefix("quick-ask-")
+        .tempdir()
+        .map_err(|_| "临时目录不可用")?;
+    let mut server = Server::connect(tmp.path(), cancel)?;
+    let mut input = vec![json!({"type":"text","text":text})];
+    if !s.image.is_empty() {
+        let path = tmp.path().join("selection.png");
+        std::fs::write(
+            &path,
+            STANDARD.decode(&s.image).map_err(|_| "截图数据错误")?,
+        )
+        .map_err(|_| "无法准备图片")?;
+        input.push(json!({"type":"localImage","path":path}));
+    }
+    let mut params =
+        json!({"cwd":tmp.path(),"ephemeral":true,"sandbox":"read-only","approvalPolicy":"never"});
+    if !c.codex_model.trim().is_empty() {
+        params["model"] = json!(c.codex_model.trim())
+    }
+    server.rpc(json!({"id":2,"method":"thread/start","params":params}))?;
+    let deadline = Instant::now() + Duration::from_secs(150);
+    let mut streamed = false;
+    let mut submitted = false;
+    loop {
+        let v = server.read(cancel, deadline)?;
+        if !submitted && v["id"] == 2 {
+            let id = v["result"]["thread"]["id"]
+                .as_str()
+                .ok_or("未能创建临时对话")?;
+            server.rpc(json!({"id":3,"method":"turn/start","params":{"threadId":id,"input":input,"approvalPolicy":"never","sandboxPolicy":{"type":"readOnly"}}}))?;
+            submitted = true;
+        }
+        let p = &v["params"];
+        match v["method"].as_str().unwrap_or("") {
+            "item/agentMessage/delta" => {
+                if let Some(part) = p["delta"].as_str() {
+                    send(part)?;
+                    streamed = true
+                }
+            }
+            "item/completed" if !streamed && p["item"]["type"] == "agentMessage" => {
+                if let Some(full) = p["item"]["text"].as_str() {
+                    send(full)?;
+                    streamed = true
+                }
+            }
+            "turn/completed" => {
+                return if p["turn"]["status"] == "completed" {
+                    Ok(())
+                } else {
+                    Err(format!(
+                        "Codex 未完成回答，{:.210}",
+                        p["turn"]["error"]["message"]
+                            .as_str()
+                            .unwrap_or("检查模型和登录状态")
+                    ))
+                }
+            }
+            _ => (),
+        }
+    }
 }
 #[test]
 fn only_first_quick_answer_is_brief() {
@@ -355,4 +480,31 @@ fn only_first_quick_answer_is_brief() {
         answer: "答".into(),
     });
     assert!(!prompt(&s, &r).contains("250"))
+}
+
+#[test]
+fn startup_failures_are_not_login_errors() {
+    let node =
+        startup_hint("file:///usr/local/lib/codex.js:188\nSyntaxError: Unexpected reserved word");
+    assert!(node.contains("Node.js"));
+    assert!(startup_hint("Missing optional dependency @openai/codex-linux-x64").contains("依赖"));
+    assert!(!startup_hint("private data").contains("private data"));
+}
+
+#[test]
+#[ignore = "Sends one synthetic question to the local Codex CLI's configured model"]
+fn live_codex_roundtrip() {
+    let mut answer = String::new();
+    codex(
+        &Config::default(),
+        &Source::default(),
+        "Quick Ask integration test. Reply only with QUICK_ASK_OK. Do not call tools.",
+        &AtomicBool::new(false),
+        &mut |part| {
+            answer.push_str(part);
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert!(answer.contains("QUICK_ASK_OK"));
 }

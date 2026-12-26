@@ -34,7 +34,7 @@ if [[ "${1:-}" == --gnome ]]; then
    dbus-run-session --config-file="$TEST/bus.conf" -- bash tests/gnome-session.sh
  exit
 fi
-for f in bridge api setting auto picker; do
+for f in codex bridge api setting auto picker; do
  xvfb-run -a -s '-screen 0 1240x860x24' dbus-run-session --config-file="$TEST/bus.conf" -- bash -eu -c '
     openbox --sm-disable >"$TEST/openbox.log" 2>&1 &
     sleep .5

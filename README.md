@@ -1,6 +1,6 @@
 # Quick Ask Desktop
 
-Linux X11 原型 0.1.2 · Rust、Tauri 2、React 和 TypeScript
+Linux X11 原型 0.1.3 · Rust、Tauri 2、React 和 TypeScript
 
 按 **Shift + Win + Q**，原生光标右上角会出现一个小问号。像平时一样拖动选中文字，或单击按钮、图标等控件。松开鼠标后，提问浮窗出现在旁边。Win 对应 Linux 的 Super 键。
 
@@ -24,7 +24,7 @@ Linux X11 原型 0.1.2 · Rust、Tauri 2、React 和 TypeScript
 
 ## 模型
 
-默认使用已登录的本机 Codex CLI，通过 app-server 创建只读临时对话。可在「模型来源」中指定模型，留空时使用 CLI 默认值。如果 CLI 不在 PATH 内，应用也会检查常用的本地和 nvm 安装路径。
+默认使用已登录的本机 Codex CLI，通过 app-server 创建只读临时对话。可在「模型来源」中指定模型，留空时使用 CLI 默认值。应用在首次提问时按顺序尝试 PATH、用户安装目录和 nvm 中的 Codex，并让每个 CLI 优先使用同目录的 Node.js。启动失败时自动尝试下一份安装，本次运行优先复用已成功初始化的 CLI。只有初始化成功后才会提交选区和问题。提交后即使断开也不会自动重复发送。
 
 选择「兼容接口」即可填写 OpenAI Chat Completions 格式的服务地址、模型 ID 和密钥。服务地址可填写以 /v1 结尾的基础地址，或完整的 /chat/completions 接口。支持 JSON 或 SSE 响应，外部服务需要 HTTPS。连接本机 Ollama 时可以选择对应预设并填写已安装的模型名。截图提问需要模型支持图片。
 

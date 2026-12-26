@@ -244,7 +244,7 @@ function Preferences({ boot }: { boot: Boot }) {
         </div>
         <div className="ver">
           <span className="dot" />
-          Linux&nbsp; · &nbsp;v0.1.2
+          Linux&nbsp; · &nbsp;v0.1.3
         </div>
       </aside>
       <main>
