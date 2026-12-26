@@ -1,5 +1,7 @@
 # Codex for Linux Quick Ask Plugin
 
+[English installation guide](README.en.md) · [从 Winzler Plugins 安装](#从-winzler-plugins-安装)
+
 在 Codex Linux Desktop 中选中文字后快速查看解释的本地插件，当前版本为
 `0.1.3`。
 
@@ -24,9 +26,30 @@
 - Linux
 - Codex Desktop Linux 版本，且该版本提供 `.codex-linux` 启动钩子
 - 已安装并可运行的 `codex` CLI
-- Node.js 18 或更高版本
+- 建议使用内置 WebSocket 的 Node.js 22 或更高版本
 
-## 安装
+## 从 Winzler Plugins 安装
+
+**第一步，添加市场并安装插件。** 插件在目录中显示为 **Codex Selection Explainer**。请先安装 Git，确认 `codex plugin --help` 可用并登录 Codex CLI。
+
+```bash
+codex plugin marketplace add Winzler-Botawar/Codex-for-Linux-Quick-Ask-Plugin
+codex plugin add codex-selection-explainer@winzler-plugins
+```
+
+**第二步，启用划词浮窗。** 市场安装不会自动运行桌面安装脚本。[脚本](install.sh)会写入启动和退出钩子，并开启本机 Chromium 调试端点。请先查看脚本，以当前桌面用户身份执行，无需 sudo。选中文字、附近的对话上下文和追问可能通过 Codex CLI 发送给模型提供方，请避免敏感内容。
+
+以下命令适用于 0.1.3。其他版本请使用上一步输出的插件安装目录。
+
+```bash
+cd "${CODEX_HOME:-$HOME/.codex}/plugins/cache/winzler-plugins/codex-selection-explainer/0.1.3" && bash install.sh
+```
+
+**第三步，完全退出并重新打开 Codex Desktop**，包括托盘进程。选中对话中的文字，点击“这是什么”验证浮窗。若使用自定义安装路径，请先参考下方的环境变量说明。
+
+## 从源码安装（可选）
+
+如只需划词浮窗，可跳过市场安装，直接运行以下命令。
 
 ```bash
 git clone https://github.com/Winzler-Botawar/Codex-for-Linux-Quick-Ask-Plugin.git
@@ -112,7 +135,9 @@ codex --version
 
 ## 更新
 
-在仓库目录执行：
+通过市场安装的用户请先运行 `codex plugin marketplace upgrade winzler-plugins`，再执行上方的插件安装命令，并在新版插件目录运行 `bash install.sh`。
+
+通过源码安装的用户在仓库目录执行：
 
 ```bash
 git pull
@@ -123,6 +148,8 @@ bash install.sh
 
 ## 卸载
 
+请先在插件安装目录或源码目录执行卸载脚本，再移除市场插件。若自定义了桌面路径，卸载时也要设置相同的 `CODEX_DESKTOP_APP_DIR`。
+
 ```bash
 bash uninstall.sh
 ```
@@ -132,6 +159,8 @@ bash uninstall.sh
 ```bash
 bash uninstall.sh --purge
 ```
+
+通过市场安装的用户接着运行 `codex plugin remove codex-selection-explainer@winzler-plugins`。最后完全退出并重新打开桌面端。
 
 ## 工作原理与隐私边界
 
