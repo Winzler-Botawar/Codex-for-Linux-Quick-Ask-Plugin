@@ -8,7 +8,7 @@ Select text in Codex Desktop and click **What is this?** to open a draggable exp
 
 For `/usr/lib/chatgpt/ChatGPT` on X11, run `bash install.sh --desktop` from the plugin directory. This is the default on supported X11 installs. Requires Python 3 with PyGObject, GTK 3, Wnck 3, WebKit2GTK 4.0 or 4.1, Node.js 22+, a signed-in Codex CLI and user systemd.
 
-Select text and click **What is this?** for an explanation, or type a question in the expanding field below it. Enter or the arrow sends it. Shift+Enter inserts a line break and Esc cancels. The seven-second timeout stops when you start editing.
+Select text and click **What is this?** for a brief first answer (up to 250 characters), or type a question in the expanding field below it. The plugin sets no length or sentence limit for custom questions or follow-ups. Enter or the arrow sends your question. Shift+Enter inserts a line break and Esc cancels. The seven-second timeout stops when you start editing.
 
 Clicking the button or field reads the X11 PRIMARY selection. Only requesting an explanation or sending a question passes the selection, question and in-panel history through the CLI. The surrounding chat stays out of the request. Check `systemctl --user status quick-ask.service` or uninstall with `bash uninstall.sh`. No desktop restart or debugging port is required. Native Wayland is unsupported. The launcher hooks and HTTP diagnostics below apply only to legacy Codex Desktop.
 
@@ -28,10 +28,10 @@ codex plugin marketplace add Winzler-Botawar/Codex-for-Linux-Quick-Ask-Plugin
 codex plugin add codex-selection-explainer@winzler-plugins
 ```
 
-**2. Enable the floating UI.** Installing the plugin alone does not run the desktop setup script. For version 0.1.6, run the following in a terminal. For a different version, use the installed plugin root printed by the previous command.
+**2. Enable the floating UI.** Installing the plugin alone does not run the desktop setup script. For version 0.1.7, run the following in a terminal. For a different version, use the installed plugin root printed by the previous command.
 
 ```bash
-cd "${CODEX_HOME:-$HOME/.codex}/plugins/cache/winzler-plugins/codex-selection-explainer/0.1.6" && bash install.sh
+cd "${CODEX_HOME:-$HOME/.codex}/plugins/cache/winzler-plugins/codex-selection-explainer/0.1.7" && bash install.sh
 ```
 
 **3. Quit Codex Desktop completely**, including the tray process, and reopen it. Select text in a conversation and click the explanation button.

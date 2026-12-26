@@ -169,7 +169,7 @@ class SelectionAction:
         self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
         self.box.set_size_request(self.WIDTH, -1)
         self.popup.add(self.box)
-        self.button = Gtk.Button(label="这是什么" if zh else "What is this?")
+        self.button = Gtk.Button(label="这是什么？" if zh else "What is this?")
         self.button.set_halign(Gtk.Align.START)
         self.button.set_size_request(self.BUTTON_WIDTH, 34)
         self.button.set_can_focus(False)

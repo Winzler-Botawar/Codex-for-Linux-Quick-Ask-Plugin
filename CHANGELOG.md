@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.7 - 2026-12-26
+
+- Add the Chinese question mark to “这是什么？” and reserve the brevity prompt for the first button-triggered answer.
+
 ## 0.1.6 - 2026-12-26
 
 - Ask a custom question about selected text directly from the selection menu. The field grows to six lines.

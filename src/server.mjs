@@ -12,7 +12,7 @@ const DEFAULT_CONFIG_PATH = path.join(PROJECT_ROOT, "config.json");
 const DEFAULT_WORKSPACE = path.join(PROJECT_ROOT, "workspace");
 const DEFAULT_TIMEOUT_MS = 120000;
 const CDP_TIMEOUT_MS = 8000;
-const RENDERER_VERSION = "0.1.6";
+const RENDERER_VERSION = "0.1.7";
 
 const args = parseArgs(process.argv.slice(2));
 const API_PORT = Number(args.port || 34891);
@@ -433,7 +433,7 @@ function buildExplanationPrompt(request) {
   const context = request?.context && typeof request.context === "object"
     ? request.context
     : {};
-  const question = String(request?.question || "这是什么").trim() || "这是什么";
+  const question = String(request?.question || "这是什么？").trim() || "这是什么？";
   const outputLanguage = String(request?.outputLanguage || "input").trim() || "input";
   const uiLanguage = String(context.appLanguage || "zh-CN").trim() || "zh-CN";
   const history = Array.isArray(request?.history)
@@ -445,6 +445,7 @@ function buildExplanationPrompt(request) {
         answer: limitText(turn.answer, 2400),
       }))
     : [];
+  const quickExplain = request.quickExplain === true && history.length === 0;
   const conversation = limitText(context.conversation, 12000);
   const nearby = limitText(context.nearby, 6000);
   const languageInstruction = outputLanguage === "question"
@@ -462,11 +463,12 @@ function buildExplanationPrompt(request) {
     conversation || nearby
       ? "- 结合当前 Codex 对话上下文和选区附近文本来理解划选文字。"
       : "- 无需提及对话上下文缺失。",
-    "- 先给出结论，再用 2 到 4 句简短说明。",
+    quickExplain
+      ? "- 先给出结论，再用 2 到 4 句简短说明，回答控制在 250 字以内。"
+      : "- 按用户要求和问题的复杂程度充分回答，自行决定合适的篇幅。",
     "- 如果这是对之前回答的追问，直接回答当前追问，并结合浮窗内的问答历史；不要机械重复之前的回答。",
     "- 如果语境不完整，明确说明哪些部分是推测。",
     "- 不要执行工具，不要读取或修改用户文件。",
-    "- 回答控制在 250 字以内。",
     "",
     `用户问题：${question}`,
     "",

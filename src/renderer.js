@@ -38,8 +38,8 @@
   const UI_STRINGS = {
     zh: {
       questionHint: "针对选中文字提问…",
-      action: "这是什么",
-      title: "这是什么",
+      action: "这是什么？",
+      title: "这是什么？",
       loading: "解释中…",
       followupPlaceholder: "继续追问…",
       ask: "发送",
@@ -348,7 +348,7 @@
       height: 34px;
       font-size: 13px;
       font-weight: 500;
-      padding: 6px 12px;
+      padding: 6px 7px;
       border-radius: 11px;
       white-space: nowrap;
       box-shadow: 0 2px 5px #0000000a, 0 6px 20px #0002;
@@ -830,6 +830,7 @@
       history,
       question,
       output,
+      quickExplain: !customQuestion,
       loadingText: customQuestion ? strings.asking : strings.loading,
     }).then((text) => {
       if (text) {
@@ -892,7 +893,7 @@
     button.disabled = form.dataset.busy === "true" || !input.value.trim();
   }
 
-  function runWindowRequest({ snapshot, history, question, output, loadingText }) {
+  function runWindowRequest({ snapshot, history, question, output, loadingText, quickExplain = false }) {
     let expired = false;
     let streamedText = "";
     output.textContent = loadingText;
@@ -913,7 +914,7 @@
       output.classList.add("error");
     }, REQUEST_TIMEOUT_MS);
 
-    return requestExplanation(snapshot, onDelta, question, history)
+    return requestExplanation(snapshot, onDelta, question, history, quickExplain)
       .then((text) => {
         if (expired) {
           return "";
@@ -981,7 +982,7 @@
     win.style.top = `${clamp(win.offsetTop, 8, Math.max(8, window.innerHeight - win.offsetHeight - 8))}px`;
   }
 
-  async function requestExplanation(snapshot, onDelta, question, history) {
+  async function requestExplanation(snapshot, onDelta, question, history, quickExplain) {
     return bridge.enqueue(
       {
         selection: snapshot.selection,
@@ -991,7 +992,8 @@
         },
         question,
         history,
-        outputLanguage: question === getUiStrings().action ? "input" : "question",
+        quickExplain,
+        outputLanguage: quickExplain ? "input" : "question",
       },
       onDelta,
     );

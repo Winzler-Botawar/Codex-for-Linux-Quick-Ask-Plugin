@@ -17,7 +17,8 @@ When the foreground application is /usr/lib/chatgpt/ChatGPT, use bash install.sh
 
 ## What it does
 
-- Selecting text in Codex shows a small floating `这是什么` button.
+- Selecting text in Codex shows a small floating `这是什么？` button.
+- Only the initial button-triggered answer asks for a brief explanation within 250 characters. Custom questions and follow-ups are unrestricted in length.
 - Clicking the button opens a draggable explanation popup. Users can also click the growing question field beneath it and send their own first question with Enter or the arrow. Shift+Enter adds a line break.
 - The popup remains open until its close button is clicked.
 - Selecting text inside an explanation popup shows the same button and can open
