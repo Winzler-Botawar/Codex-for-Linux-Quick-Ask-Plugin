@@ -11,3 +11,6 @@ workspace/
 Thumbs.db
 .idea/
 .vscode/
+
+# Python desktop companion
+__pycache__/

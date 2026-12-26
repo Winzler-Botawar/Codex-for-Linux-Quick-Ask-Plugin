@@ -4,6 +4,12 @@
 
 Select text in Codex Desktop and click **What is this?** to open a draggable explanation. Ask follow-up questions in the same window or select text inside an answer to open another one. Answers stream as they arrive, and bundled KaTeX renders formulas locally.
 
+## Official ChatGPT desktop app on Linux X11
+
+For `/usr/lib/chatgpt/ChatGPT` on X11, run `bash install.sh --desktop` from the plugin directory. This is the default on supported X11 installs. Requires Python 3 with PyGObject, GTK 3, Wnck 3, WebKit2GTK 4.0 or 4.1, Node.js 22+, a signed-in Codex CLI and user systemd.
+
+Select text with the mouse and click the floating button within seven seconds. This mode reads the X11 PRIMARY selection only on click. It sends the selection and in-panel follow-up history through the CLI without the surrounding chat. Check `systemctl --user status quick-ask.service` or uninstall with `bash uninstall.sh`. No desktop restart or debugging port is required. Native Wayland is unsupported. The launcher hooks and HTTP diagnostics below apply only to legacy Codex Desktop.
+
 ## Before you install
 
 - Use a Linux build of Codex Desktop with a `start.sh` launcher and support for `.codex-linux` hooks. The floating UI depends on these hooks.
@@ -20,10 +26,10 @@ codex plugin marketplace add Winzler-Botawar/Codex-for-Linux-Quick-Ask-Plugin
 codex plugin add codex-selection-explainer@winzler-plugins
 ```
 
-**2. Enable the floating UI.** Installing the plugin alone does not run the desktop setup script. For version 0.1.4, run the following in a terminal. For a different version, use the installed plugin root printed by the previous command.
+**2. Enable the floating UI.** Installing the plugin alone does not run the desktop setup script. For version 0.1.5, run the following in a terminal. For a different version, use the installed plugin root printed by the previous command.
 
 ```bash
-cd "${CODEX_HOME:-$HOME/.codex}/plugins/cache/winzler-plugins/codex-selection-explainer/0.1.4" && bash install.sh
+cd "${CODEX_HOME:-$HOME/.codex}/plugins/cache/winzler-plugins/codex-selection-explainer/0.1.5" && bash install.sh
 ```
 
 **3. Quit Codex Desktop completely**, including the tray process, and reopen it. Select text in a conversation and click the explanation button.

@@ -7,7 +7,16 @@ APP_DIR="${CODEX_DESKTOP_APP_DIR:-$HOME/.local/share/codex-desktop}"
 PORT="${CODEX_SELECTION_EXPLAINER_PORT:-34891}"
 CDP_PORT="${CODEX_LINUX_DEV_TOOLS_PORT:-9222}"
 
-if [ ! -x "$APP_DIR/start.sh" ]; then
+MODE="${1:-auto}"
+if [[ "$MODE" == auto && -x /usr/lib/chatgpt/ChatGPT && "${XDG_SESSION_TYPE:-}" == x11 ]]; then
+  MODE=--desktop
+fi
+if [[ "$MODE" == --desktop ]]; then
+  test "${XDG_SESSION_TYPE:-}" = x11 || { echo "The desktop companion needs X11."; exit 1; }
+  /usr/bin/python3 -B "$SOURCE_DIR/src/desktop.py" --check
+  NODE_BIN="$(command -v node)"
+  "$NODE_BIN" -e 'if (Number(process.versions.node.split(".")[0]) < 22) process.exit(1)' || { echo "Use Node.js 22 or newer."; exit 1; }
+elif [ ! -x "$APP_DIR/start.sh" ]; then
   echo "Codex Desktop start.sh not found at $APP_DIR/start.sh" >&2
   exit 1
 fi
@@ -39,6 +48,32 @@ if [ ! -f "$DEST_DIR/config.json" ]; then
   "workspaceDir": "$DEST_DIR/workspace"
 }
 EOF
+fi
+
+if [[ "$MODE" == --desktop ]]; then
+  cp "$SOURCE_DIR/src/desktop.py" "$SOURCE_DIR/src/panel.html" "$DEST_DIR/src/"
+  mkdir -p "$HOME/.config/systemd/user"
+  cat > "$HOME/.config/systemd/user/quick-ask.service" <<EOF
+[Unit]
+Description=Quick Ask for ChatGPT Desktop (X11)
+PartOf=graphical-session.target
+After=graphical-session-pre.target
+
+[Service]
+Type=simple
+Environment="PATH=$(dirname "$NODE_BIN"):/usr/local/bin:/usr/bin:/bin"
+ExecStart=/usr/bin/python3 -B "$DEST_DIR/src/desktop.py"
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target
+EOF
+  systemctl --user daemon-reload
+  systemctl --user enable quick-ask.service
+  systemctl --user restart quick-ask.service
+  echo "Quick Ask started. Select text in ChatGPT, then click the floating button."
+  exit 0
 fi
 
 mkdir -p \

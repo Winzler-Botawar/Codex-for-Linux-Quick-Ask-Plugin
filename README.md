@@ -3,7 +3,16 @@
 [English installation guide](README.en.md) · [从 Winzler Plugins 安装](#从-winzler-plugins-安装)
 
 在 Codex Linux Desktop 中选中文字后快速查看解释的本地插件，当前版本为
-`0.1.4`。
+`0.1.5`。
+
+## 官方 ChatGPT 桌面端（Linux X11）
+
+在 Ubuntu 的 X11 会话中，若应用位于 `/usr/lib/chatgpt/ChatGPT`，安装脚本默认启用独立浮窗。需要 Python 3、PyGObject、GTK 3、Wnck 3、WebKit2GTK 4.0 或 4.1、Node.js 22+、已登录的 Codex CLI 和 systemd 用户会话。以下说明适用于这个模式，后文的启动钩子和调试端口仅适用于旧版 Codex Desktop。
+
+1. 在插件根目录运行 `bash install.sh --desktop`，无需 sudo，也无需重启 ChatGPT。
+2. 在 ChatGPT 中用鼠标划选文字，松开后点击“这是什么”。按钮保留约 7 秒。需要应用支持 X11 PRIMARY 选区。
+3. 仅在点击后读取选中文字。选区和本浮窗的追问历史会通过 Codex CLI 发给模型，无法自动获取整段对话。
+4. 用 `systemctl --user status quick-ask.service` 检查服务，运行 `bash uninstall.sh` 卸载。此模式暂不支持原生 Wayland。
 
 ## 功能
 <img width="226" height="92" alt="image" src="https://github.com/user-attachments/assets/2a358065-aca1-4d01-b736-5fe3fa081deb" />
@@ -39,10 +48,10 @@ codex plugin add codex-selection-explainer@winzler-plugins
 
 **第二步，启用划词浮窗。** 市场安装不会自动运行桌面安装脚本。[脚本](install.sh)会写入启动和退出钩子，并开启本机 Chromium 调试端点。请先查看脚本，以当前桌面用户身份执行，无需 sudo。选中文字、附近的对话上下文和追问可能通过 Codex CLI 发送给模型提供方，请避免敏感内容。
 
-以下命令适用于 0.1.4。其他版本请使用上一步输出的插件安装目录。
+以下命令适用于 0.1.5。其他版本请使用上一步输出的插件安装目录。
 
 ```bash
-cd "${CODEX_HOME:-$HOME/.codex}/plugins/cache/winzler-plugins/codex-selection-explainer/0.1.4" && bash install.sh
+cd "${CODEX_HOME:-$HOME/.codex}/plugins/cache/winzler-plugins/codex-selection-explainer/0.1.5" && bash install.sh
 ```
 
 **第三步，完全退出并重新打开 Codex Desktop**，包括托盘进程。选中对话中的文字，点击“这是什么”验证浮窗。若使用自定义安装路径，请先参考下方的环境变量说明。

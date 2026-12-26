@@ -4,6 +4,13 @@ set -euo pipefail
 DEST_DIR="${CODEX_SELECTION_EXPLAINER_HOME:-$HOME/.local/share/codex-selection-explainer}"
 APP_DIR="${CODEX_DESKTOP_APP_DIR:-$HOME/.local/share/codex-desktop}"
 
+unit="$HOME/.config/systemd/user/quick-ask.service"
+if [[ -f "$unit" ]] && grep -Fq "$DEST_DIR/src/desktop.py" "$unit"; then
+  systemctl --user disable --now quick-ask.service
+  rm -f "$unit"
+  systemctl --user daemon-reload
+fi
+
 if [ -f "$DEST_DIR/helper.pid" ]; then
   PID="$(cat "$DEST_DIR/helper.pid" 2>/dev/null || echo 0)"
   if [ "$PID" != "0" ] && kill -0 "$PID" 2>/dev/null; then

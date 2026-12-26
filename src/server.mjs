@@ -12,7 +12,7 @@ const DEFAULT_CONFIG_PATH = path.join(PROJECT_ROOT, "config.json");
 const DEFAULT_WORKSPACE = path.join(PROJECT_ROOT, "workspace");
 const DEFAULT_TIMEOUT_MS = 120000;
 const CDP_TIMEOUT_MS = 8000;
-const RENDERER_VERSION = "0.1.4";
+const RENDERER_VERSION = "0.1.5";
 
 const args = parseArgs(process.argv.slice(2));
 const API_PORT = Number(args.port || 34891);
@@ -454,8 +454,9 @@ function buildExplanationPrompt(request) {
     "你是 Codex 桌面端的划词解释助手。",
     "回答要求：",
     `- 回答语言：${languageInstruction}`,
-    "- 必须结合当前 Codex 对话上下文和选区附近文本来理解划选文字，不要孤立解释这个词本身。",
-    "- 解释要落到当前对话正在讨论的任务、代码、问题或主题中。",
+    conversation || nearby
+      ? "- 结合当前 Codex 对话上下文和选区附近文本来理解划选文字。"
+      : "- 直接解释选中文字，无需提及对话上下文缺失。",
     "- 先给出结论，再用 2 到 4 句简短说明。",
     "- 如果这是对之前回答的追问，直接回答当前追问，并结合浮窗内的问答历史；不要机械重复之前的回答。",
     "- 如果语境不完整，明确说明哪些部分是推测。",
@@ -676,7 +677,9 @@ function runCodexStreaming(prompt, onDelta, timeoutMs) {
     (async () => {
       try {
         await mkdir(workspaceDir, { recursive: true });
-        const isolatedCodexHome = await prepareIsolatedCodexHome();
+        const isolatedCodexHome = args.desktop
+          ? process.env.CODEX_HOME || path.join(os.homedir(), ".codex")
+          : await prepareIsolatedCodexHome();
         child = spawn(codexPath, ["app-server", "--stdio"], {
           env: { ...process.env, CODEX_HOME: isolatedCodexHome, NO_COLOR: "1" },
           stdio: ["pipe", "pipe", "pipe"],
@@ -845,7 +848,22 @@ process.on("SIGTERM", shutdown);
 process.on("SIGINT", shutdown);
 process.on("SIGHUP", shutdown);
 
-main().catch((error) => {
+// The X11 companion uses private pipes, with no HTTP or debugging port.
+async function desktopRequest() {
+  config = await loadConfig();
+  let input = "";
+  process.stdin.setEncoding("utf8");
+  for await (const chunk of process.stdin) input += chunk;
+  const send = (data) => process.stdout.write(JSON.stringify(data) + "\n");
+  try {
+    const text = await explainStreaming(JSON.parse(input), delta => send({ delta }));
+    send({ ok: true, text });
+  } catch (error) {
+    send({ ok: false, error: error.message });
+  }
+}
+
+(args.desktop ? desktopRequest() : main()).catch((error) => {
   console.error(error);
   process.exit(1);
 });

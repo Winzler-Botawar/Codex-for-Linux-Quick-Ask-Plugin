@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.5 - 2026-12-26
+
+- Add a standalone X11 selection button and panel for the official ChatGPT Linux app.
+
 ## 0.1.4 - 2026-12-26
 
 - Match the Codex theme and typography in the selection action, explanation panel and follow-up composer.

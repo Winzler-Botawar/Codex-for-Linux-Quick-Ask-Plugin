@@ -11,6 +11,10 @@ The Codex plugin manifest itself provides install metadata and instructions;
 the actual floating UI is implemented by `src/renderer.js`, and the explanation
 backend is implemented by `src/server.mjs`.
 
+## Official ChatGPT on Linux X11
+
+When the foreground application is /usr/lib/chatgpt/ChatGPT, use bash install.sh --desktop from the plugin root. The standalone panel receives the PRIMARY selection only when clicked. Check systemctl --user status quick-ask.service and journalctl --user -u quick-ask.service. No CDP, HTTP service or restart is required for this mode. The launcher hook instructions below apply only to legacy Codex Desktop.
+
 ## What it does
 
 - Selecting text in Codex shows a small floating `这是什么` button.

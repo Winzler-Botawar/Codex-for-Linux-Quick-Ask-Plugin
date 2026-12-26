@@ -181,6 +181,8 @@
     return UI_STRINGS[baseLanguage] || UI_STRINGS.en;
   }
 
+  const native = window.webkit?.messageHandlers?.quickAsk;
+  const postNative = (data) => native.postMessage(JSON.stringify(data));
   const bridge = {
     pending: [],
     callbacks: new Map(),
@@ -189,7 +191,8 @@
       return new Promise((resolve, reject) => {
         const id = this.nextId;
         this.nextId += 1;
-        this.pending.push({ id, request });
+        if (native) postNative({ id, request });
+        else this.pending.push({ id, request });
         this.callbacks.set(id, {
           resolve,
           reject,
@@ -400,6 +403,12 @@
   let actionSnapshot = null;
   const windows = [];
 
+  if (native) {
+    window.openQuickAsk = selection => openWindow({
+      selection, rect: { top: 0, left: 0, right: 0 }, context: {},
+    });
+  }
+
   document.addEventListener("mouseup", (event) => {
     if (event.target.closest?.(`#${BUTTON_ID}`)) return;
     setTimeout(handleSelectionChange, 20);
@@ -595,7 +604,8 @@
     actionButton.addEventListener("click", () => {
       if (actionSnapshot) {
         window.getSelection()?.removeAllRanges();
-        openWindow(actionSnapshot);
+        if (native) postNative({ selection: actionSnapshot.selection });
+        else openWindow(actionSnapshot);
       }
       removeActionButton();
     });
@@ -672,7 +682,11 @@
     win.addEventListener("pointerdown", () => {
       for (const panel of windows) panel.style.zIndex = panel === win ? "2147483501" : "";
     });
-    enableDrag(win, win.querySelector("header"));
+    if (native) {
+      win.querySelector("header").addEventListener("mousedown", event => {
+        if (!event.target.closest("button")) postNative({ drag: true });
+      });
+    } else enableDrag(win, win.querySelector("header"));
     document.documentElement.append(win);
     positionWindow(win, snapshot.rect);
     windows.push(win);
@@ -796,6 +810,7 @@
       windows.splice(index, 1);
     }
     win.remove();
+    if (native) postNative({ close: true });
   }
 
   function enableDrag(win, handle) {
@@ -852,6 +867,7 @@
 
   function formatExplanation(text) {
     return String(text || "")
+      .replace(/^```[^\n]*$/gm, "")
       .replace(/\*\*([^*]+)\*\*/g, "$1")
       .replace(/\*([^*]+)\*/g, "$1")
       .replace(/`([^`]+)`/g, "$1")
