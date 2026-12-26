@@ -20,10 +20,10 @@ codex plugin marketplace add Winzler-Botawar/Codex-for-Linux-Quick-Ask-Plugin
 codex plugin add codex-selection-explainer@winzler-plugins
 ```
 
-**2. Enable the floating UI.** Installing the plugin alone does not run the desktop setup script. For version 0.1.3, run the following in a terminal. For a different version, use the installed plugin root printed by the previous command.
+**2. Enable the floating UI.** Installing the plugin alone does not run the desktop setup script. For version 0.1.4, run the following in a terminal. For a different version, use the installed plugin root printed by the previous command.
 
 ```bash
-cd "${CODEX_HOME:-$HOME/.codex}/plugins/cache/winzler-plugins/codex-selection-explainer/0.1.3" && bash install.sh
+cd "${CODEX_HOME:-$HOME/.codex}/plugins/cache/winzler-plugins/codex-selection-explainer/0.1.4" && bash install.sh
 ```
 
 **3. Quit Codex Desktop completely**, including the tray process, and reopen it. Select text in a conversation and click the explanation button.

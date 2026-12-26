@@ -3,7 +3,7 @@
 [English installation guide](README.en.md) · [从 Winzler Plugins 安装](#从-winzler-plugins-安装)
 
 在 Codex Linux Desktop 中选中文字后快速查看解释的本地插件，当前版本为
-`0.1.3`。
+`0.1.4`。
 
 ## 功能
 <img width="226" height="92" alt="image" src="https://github.com/user-attachments/assets/2a358065-aca1-4d01-b736-5fe3fa081deb" />
@@ -39,10 +39,10 @@ codex plugin add codex-selection-explainer@winzler-plugins
 
 **第二步，启用划词浮窗。** 市场安装不会自动运行桌面安装脚本。[脚本](install.sh)会写入启动和退出钩子，并开启本机 Chromium 调试端点。请先查看脚本，以当前桌面用户身份执行，无需 sudo。选中文字、附近的对话上下文和追问可能通过 Codex CLI 发送给模型提供方，请避免敏感内容。
 
-以下命令适用于 0.1.3。其他版本请使用上一步输出的插件安装目录。
+以下命令适用于 0.1.4。其他版本请使用上一步输出的插件安装目录。
 
 ```bash
-cd "${CODEX_HOME:-$HOME/.codex}/plugins/cache/winzler-plugins/codex-selection-explainer/0.1.3" && bash install.sh
+cd "${CODEX_HOME:-$HOME/.codex}/plugins/cache/winzler-plugins/codex-selection-explainer/0.1.4" && bash install.sh
 ```
 
 **第三步，完全退出并重新打开 Codex Desktop**，包括托盘进程。选中对话中的文字，点击“这是什么”验证浮窗。若使用自定义安装路径，请先参考下方的环境变量说明。

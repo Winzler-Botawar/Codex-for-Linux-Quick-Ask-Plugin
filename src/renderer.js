@@ -241,166 +241,149 @@
       -webkit-user-select: text !important;
       user-select: text !important;
     }
-    #${BUTTON_ID} {
+    #${BUTTON_ID}, .${WINDOW_CLASS} {
+      --qa-bg: var(--color-background-elevated-primary-opaque, var(--color-token-main-surface-primary, light-dark(#fff, #252525)));
+      --qa-fg: var(--color-token-text-primary, var(--vscode-foreground, light-dark(#191919, #ededed)));
+      --qa-muted: var(--color-token-text-secondary, color-mix(in srgb, var(--qa-fg) 64%, var(--qa-bg)));
+      --qa-line: var(--color-token-border-default, color-mix(in srgb, var(--qa-fg) 12%, transparent));
+      --qa-soft: color-mix(in srgb, var(--qa-fg) 6%, var(--qa-bg));
+      --qa-focus: var(--color-token-focus-border, var(--qa-muted));
       position: fixed;
-      z-index: 2147483600;
       box-sizing: border-box;
-      border: 1px solid rgba(255,255,255,0.18);
-      border-radius: 999px;
-      background: #0f766e;
-      color: #fff;
-      font: 600 13px/1.2 system-ui, "Noto Sans CJK SC", sans-serif;
-      padding: 7px 12px;
-      box-shadow: 0 6px 18px rgba(0,0,0,0.28);
-      cursor: pointer;
-      user-select: none;
-      white-space: nowrap;
+      color: var(--qa-fg);
+      background: var(--qa-bg);
+      border: 1px solid var(--qa-line);
+      font: 400 14px/1.6 var(--font-sans, system-ui, sans-serif);
+      letter-spacing: normal;
+      -webkit-app-region: no-drag;
     }
-    .${WINDOW_CLASS} {
-      position: fixed;
-      z-index: 2147483500;
-      width: 380px;
-      height: min(520px, 78vh);
-      min-height: 220px;
-      max-height: calc(100vh - 16px);
-      max-width: min(92vw, 560px);
-      box-sizing: border-box;
-      border: 1px solid rgba(120,120,140,0.28);
-      border-radius: 10px;
-      background: #fbfbfd;
-      color: #1f2430;
-      box-shadow: 0 18px 50px rgba(0,0,0,0.32);
-      font: 14px/1.55 system-ui, "Noto Sans CJK SC", sans-serif;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-      resize: both;
-    }
-    .${WINDOW_CLASS} header {
+    :is(#${BUTTON_ID}, .${WINDOW_CLASS} header, .${WINDOW_CLASS} button) {
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 9px 10px 9px 14px;
-      border-bottom: 1px solid rgba(120,120,140,0.18);
-      background: #eef1f4;
-      cursor: move;
-      -webkit-user-select: none !important;
+      gap: 7px;
       user-select: none !important;
     }
-    .${WINDOW_CLASS} header strong {
-      font-size: 13px;
-      letter-spacing: 0;
-    }
-    .${WINDOW_CLASS} header button {
-      width: 28px;
-      height: 28px;
-      border: 0;
-      border-radius: 6px;
-      background: transparent;
-      color: #47505e;
-      font-size: 18px;
-      line-height: 1;
+    #${BUTTON_ID}, .${WINDOW_CLASS} button {
       cursor: pointer;
+      justify-content: center;
+      transition: background-color .12s, opacity .12s;
     }
-    .${WINDOW_CLASS} header button:hover {
-      background: rgba(0,0,0,0.08);
-    }
-    .${WINDOW_CLASS} .body {
-      flex: 1 1 auto;
-      min-height: 0;
-      padding: 12px 14px 14px;
-      overflow: auto;
-      user-select: text;
-    }
-    .${WINDOW_CLASS} .quote {
-      margin: 0 0 10px;
-      padding: 9px 11px;
-      border-left: 3px solid #0f766e;
-      border-radius: 4px;
-      background: #eefbf8;
-      color: #334155;
+    #${BUTTON_ID} {
+      z-index: 2147483600;
       font-size: 13px;
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
+      font-weight: 500;
+      padding: 6px 12px;
+      border-radius: 11px;
+      white-space: nowrap;
+      box-shadow: 0 2px 5px #0000000a, 0 6px 20px #0002;
     }
-    .${WINDOW_CLASS} .output {
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
-      color: #1f2430;
-    }
-    .${WINDOW_CLASS} .thread {
+    .${WINDOW_CLASS} {
+      z-index: 2147483500;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      width: 400px;
+      min-width: min(280px, 100vw - 16px);
+      max-width: min(640px, 100vw - 16px);
+      height: min(460px, 75vh);
+      min-height: min(210px, 100vh - 16px);
+      max-height: calc(100vh - 16px);
+      border-radius: 18px;
+      overflow: hidden;
+      resize: both;
+      box-shadow: 0 2px 6px #0000000a, 0 12px 40px #0000001c;
     }
-    .${WINDOW_CLASS} .turn {
-      min-width: 0;
+    .${WINDOW_CLASS} *, .${WINDOW_CLASS} *::before { box-sizing: border-box; }
+    .${WINDOW_CLASS} header {
+      padding: 10px 12px 8px 17px;
+      cursor: grab;
+      font-size: 13px;
+      font-weight: 550;
+      touch-action: none;
     }
-    .${WINDOW_CLASS} .turn-label {
-      margin: 0 0 3px;
-      color: #64748b;
-      font-size: 11px;
-      font-weight: 600;
+    .${WINDOW_CLASS} header:active { cursor: grabbing; }
+    .${WINDOW_CLASS} button {
+      flex: none;
+      width: 29px;
+      height: 29px;
+      padding: 0;
+      border: none;
+      border-radius: 50%;
+      color: var(--qa-muted);
+      background: transparent;
     }
-    .${WINDOW_CLASS} .turn-user {
-      padding: 7px 9px;
-      border-radius: 6px;
-      background: #f1f5f9;
-      color: #334155;
-      white-space: pre-wrap;
+    .${WINDOW_CLASS} header button { margin-left: auto; }
+    #${BUTTON_ID}:hover, .${WINDOW_CLASS} header button:hover {
+      color: var(--qa-fg);
+      background: var(--qa-soft);
+    }
+    #${BUTTON_ID}:focus-visible, .${WINDOW_CLASS} button:focus-visible {
+      outline: 2px solid var(--qa-focus);
+      outline-offset: 1px;
+    }
+    .${WINDOW_CLASS} .body {
+      flex: 1;
+      min-height: 0;
+      padding: 6px 18px 14px;
+      overflow: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+      user-select: text;
       overflow-wrap: anywhere;
     }
+    .${WINDOW_CLASS} .quote {
+      border-left: 2px solid color-mix(in srgb, var(--qa-fg) 22%, transparent);
+      padding-left: 11px;
+      margin-bottom: 16px;
+      color: var(--qa-muted);
+      font-size: 13px;
+      white-space: pre-wrap;
+      max-height: 6.4em;
+      overflow: auto;
+      scrollbar-width: thin;
+    }
+    .${WINDOW_CLASS} .turn-user {
+      margin: 20px 0 13px auto;
+      width: fit-content;
+      max-width: 88%;
+      border-radius: 16px;
+      padding: 8px 14px;
+      background: var(--qa-soft);
+      white-space: pre-wrap;
+    }
+    .${WINDOW_CLASS} .output { white-space: pre-wrap; }
     .${WINDOW_CLASS} .follow-up {
+      margin: 0 12px 12px;
       display: flex;
+      align-items: center;
       gap: 8px;
-      flex: 0 0 auto;
-      padding: 9px 10px 10px;
-      border-top: 1px solid rgba(120,120,140,0.18);
-      background: #f7f8fa;
+      padding: 7px 8px 7px 14px;
+      border: 1px solid color-mix(in srgb, var(--qa-fg) 16%, transparent);
+      border-radius: 22px;
+      box-shadow: 0 1px 3px #00000009;
     }
-    .${WINDOW_CLASS} .follow-up input {
+    .${WINDOW_CLASS} .follow-up:focus-within {
+      border-color: color-mix(in srgb, var(--qa-fg) 36%, transparent);
+    }
+    .${WINDOW_CLASS} input {
+      flex: 1;
       min-width: 0;
-      flex: 1 1 auto;
-      height: 32px;
-      box-sizing: border-box;
-      padding: 6px 9px;
-      border: 1px solid rgba(100,116,139,0.35);
-      border-radius: 6px;
-      background: #fff;
-      color: #1f2430;
-      font: inherit;
+      padding: 0;
+      background: transparent;
+      border: none;
       outline: none;
+      box-shadow: none;
+      color: inherit;
+      font: inherit;
     }
-    .${WINDOW_CLASS} .follow-up input:focus {
-      border-color: #0f766e;
-      box-shadow: 0 0 0 2px rgba(15,118,110,0.14);
-    }
-    .${WINDOW_CLASS} .follow-up input:disabled,
-    .${WINDOW_CLASS} .follow-up button:disabled {
-      cursor: wait;
-      opacity: 0.62;
-    }
+    .${WINDOW_CLASS} input::placeholder { color: var(--qa-muted); }
     .${WINDOW_CLASS} .follow-up button {
-      flex: 0 0 auto;
-      height: 32px;
-      padding: 0 11px;
-      border: 0;
-      border-radius: 6px;
-      background: #0f766e;
-      color: #fff;
-      font: 600 13px/1 system-ui, "Noto Sans CJK SC", sans-serif;
-      cursor: pointer;
+      background: var(--qa-fg);
+      color: var(--qa-bg);
     }
-    .${WINDOW_CLASS} .follow-up button:hover:not(:disabled) {
-      background: #0b625d;
-    }
-    .${WINDOW_CLASS} .error {
-      color: #b42318;
-    }
-    .${WINDOW_CLASS} .loading {
-      color: #6b7280;
-    }
+    .${WINDOW_CLASS} .follow-up button:disabled { opacity: .25; cursor: default; }
+    .${WINDOW_CLASS} .follow-up button:enabled:hover { opacity: .8; }
+    .${WINDOW_CLASS} .error { color: var(--color-token-error-foreground, light-dark(#b42318, #ff928a)); }
+    .${WINDOW_CLASS} .loading { color: var(--qa-muted); }
     .${WINDOW_CLASS} .formula-inline {
       display: inline;
     }
@@ -417,7 +400,8 @@
   let actionSnapshot = null;
   const windows = [];
 
-  document.addEventListener("mouseup", () => {
+  document.addEventListener("mouseup", (event) => {
+    if (event.target.closest?.(`#${BUTTON_ID}`)) return;
     setTimeout(handleSelectionChange, 20);
   });
   document.addEventListener("keyup", (event) => {
@@ -591,16 +575,26 @@
     return `${text.slice(0, Math.max(0, maxLength - 7)).trimEnd()}\n[已截断]`;
   }
 
+  function icon(path) {
+    return `<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24"
+      fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"
+      stroke-linejoin="round"><path d="${path}"/></svg>`;
+  }
+
+  const askIcon = icon("M20.5 11.3a8.5 8.5 0 0 1-8.5 8.4 9 9 0 0 1-4-.9l-4.7 1.5 1.5-4.6a8.5 8.5 0 1 1 15.7-4.4ZM9.6 9a2.4 2.4 0 1 1 3.6 2.1c-.9.5-1.2.8-1.2 1.6M12 15.6h.01");
+
   function showActionButton(snapshot) {
     removeActionButton();
     actionSnapshot = snapshot;
     actionButton = document.createElement("button");
     actionButton.id = BUTTON_ID;
     actionButton.type = "button";
-    actionButton.textContent = getUiStrings().action;
+    actionButton.innerHTML = askIcon;
+    actionButton.append(getUiStrings().action);
     actionButton.addEventListener("mousedown", (event) => event.preventDefault());
     actionButton.addEventListener("click", () => {
       if (actionSnapshot) {
+        window.getSelection()?.removeAllRanges();
         openWindow(actionSnapshot);
       }
       removeActionButton();
@@ -631,16 +625,17 @@
     const strings = getUiStrings();
     const win = document.createElement("section");
     win.className = WINDOW_CLASS;
+    win.setAttribute("role", "dialog");
+    win.setAttribute("aria-label", strings.title);
     win.innerHTML = `
       <header>
-        <strong>${strings.title}</strong>
-        <button type="button" title="${strings.close}" aria-label="${strings.close}">×</button>
+        ${askIcon}${strings.title}
+        <button type="button" title="${strings.close}" aria-label="${strings.close}">${icon("M6 6l12 12M18 6 6 18")}</button>
       </header>
       <div class="body">
         <div class="quote"></div>
         <div class="thread">
           <div class="turn turn-assistant">
-            <div class="turn-label">${strings.title}</div>
             <div class="output loading">${strings.loading}</div>
           </div>
         </div>
@@ -652,7 +647,7 @@
           placeholder="${strings.followupPlaceholder}"
           aria-label="${strings.followupPlaceholder}"
         />
-        <button type="submit">${strings.ask}</button>
+        <button type="submit" title="${strings.ask}" aria-label="${strings.ask}">${icon("M12 20V4m-7 7 7-7 7 7")}</button>
       </form>
     `;
     win.querySelector(".quote").textContent = snapshot.selection;
@@ -674,10 +669,14 @@
         input: followUpInput,
       });
     });
+    win.addEventListener("pointerdown", () => {
+      for (const panel of windows) panel.style.zIndex = panel === win ? "2147483501" : "";
+    });
     enableDrag(win, win.querySelector("header"));
-    positionWindow(win, snapshot.rect);
     document.documentElement.append(win);
+    positionWindow(win, snapshot.rect);
     windows.push(win);
+    for (const panel of windows) panel.style.zIndex = "";
 
     setWindowBusy(followUpForm, true);
     runWindowRequest({
@@ -707,13 +706,14 @@
     const turn = document.createElement("div");
     turn.className = "turn turn-follow-up";
     turn.innerHTML = `
-      <div class="turn-label">${strings.ask}</div>
       <div class="turn-user"></div>
       <div class="output loading"></div>
     `;
     turn.querySelector(".turn-user").textContent = question;
     const output = turn.querySelector(".output");
     thread.append(turn);
+    const body = win.querySelector(".body");
+    body.scrollTop = body.scrollHeight;
     input.value = "";
     setWindowBusy(form, true);
     await runWindowRequest({
@@ -808,8 +808,8 @@
       const startLeft = win.offsetLeft;
       const startTop = win.offsetTop;
       const onMove = (moveEvent) => {
-        win.style.left = `${clamp(startLeft + moveEvent.clientX - startX, 4, window.innerWidth - 80)}px`;
-        win.style.top = `${clamp(startTop + moveEvent.clientY - startY, 4, window.innerHeight - 40)}px`;
+        win.style.left = `${clamp(startLeft + moveEvent.clientX - startX, 4, window.innerWidth - win.offsetWidth - 4)}px`;
+        win.style.top = `${clamp(startTop + moveEvent.clientY - startY, 4, window.innerHeight - win.offsetHeight - 4)}px`;
       };
       const onUp = () => {
         window.removeEventListener("pointermove", onMove);
@@ -821,22 +821,17 @@
   }
 
   function positionWindow(win, anchorRect) {
-    const count = windows.length - 1;
-    const left = anchorRect
-      ? clamp(anchorRect.right + 12, 8, Math.max(8, window.innerWidth - 320))
-      : clamp(64 + count * 26, 8, Math.max(8, window.innerWidth - 360));
-    const top = anchorRect
-      ? clamp(anchorRect.top, 8, Math.max(8, window.innerHeight - 200))
-      : clamp(72 + count * 24, 8, Math.max(8, window.innerHeight - 220));
-    win.style.left = `${left}px`;
-    win.style.top = `${top}px`;
+    const right = anchorRect.right + 12;
+    const left = anchorRect.left - win.offsetWidth - 12;
+    const x = right + win.offsetWidth <= window.innerWidth - 8 || left < 8 ? right : left;
+    win.style.left = `${x}px`;
+    win.style.top = `${anchorRect.top}px`;
+    keepWindowInsideViewport(win);
   }
 
   function keepWindowInsideViewport(win) {
-    const left = clamp(win.offsetLeft, 4, Math.max(4, window.innerWidth - 120));
-    const top = clamp(win.offsetTop, 4, Math.max(4, window.innerHeight - 80));
-    win.style.left = `${left}px`;
-    win.style.top = `${top}px`;
+    win.style.left = `${clamp(win.offsetLeft, 8, Math.max(8, window.innerWidth - win.offsetWidth - 8))}px`;
+    win.style.top = `${clamp(win.offsetTop, 8, Math.max(8, window.innerHeight - win.offsetHeight - 8))}px`;
   }
 
   async function requestExplanation(snapshot, onDelta, question, history) {

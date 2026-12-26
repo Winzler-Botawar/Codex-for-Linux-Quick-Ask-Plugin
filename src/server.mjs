@@ -12,7 +12,7 @@ const DEFAULT_CONFIG_PATH = path.join(PROJECT_ROOT, "config.json");
 const DEFAULT_WORKSPACE = path.join(PROJECT_ROOT, "workspace");
 const DEFAULT_TIMEOUT_MS = 120000;
 const CDP_TIMEOUT_MS = 8000;
-const RENDERER_VERSION = "0.1.3";
+const RENDERER_VERSION = "0.1.4";
 
 const args = parseArgs(process.argv.slice(2));
 const API_PORT = Number(args.port || 34891);

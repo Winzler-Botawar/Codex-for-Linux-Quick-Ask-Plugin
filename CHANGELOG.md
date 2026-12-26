@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.4 - 2026-12-26
+
+- Match the Codex theme and typography in the selection action, explanation panel and follow-up composer.
+- Keep the panel on screen near window edges and show the latest follow-up when sent.
+
 ## 0.1.3 - 2026-09-11
 
 - Reused the KaTeX stylesheet already bundled with Codex when it is available.
