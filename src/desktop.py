@@ -137,13 +137,22 @@ class SelectionAction:
         self.epoch = 0
         self.source = None
         self.popup = Gtk.Window(type=Gtk.WindowType.POPUP)
+        # Only the rounded button should paint a background, not its X11 host.
+        visual = self.popup.get_screen().get_rgba_visual()
+        if visual:
+            self.popup.set_visual(visual)
+        self.popup.set_app_paintable(True)
         self.popup.set_accept_focus(False)
         self.popup.set_keep_above(True)
         label = "这是什么" if GLib.get_language_names()[0].startswith("zh") else "What is this?"
         self.button = Gtk.Button(label=label)
         self.button.connect("clicked", self.click)
         css = Gtk.CssProvider()
-        css.load_from_data(b"button {padding: 5px 12px; font-size: 13px; border-radius: 9px;}")
+        css.load_from_data(b"""
+            window, window decoration { background: transparent; box-shadow: none; border: none; }
+            button { padding: 5px 12px; font-size: 13px; border-radius: 9px; box-shadow: none; }
+        """)
+        self.popup.get_style_context().add_provider(css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         self.button.get_style_context().add_provider(css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         self.popup.add(self.button)
         primary.connect("owner-change", self.changed)
