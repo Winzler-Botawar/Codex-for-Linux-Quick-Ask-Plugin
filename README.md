@@ -2,7 +2,7 @@
 
 [English](README.en.md) · [安装](#安装) · [更新](#更新) · [版本记录](CHANGELOG.md)
 
-**v0.1.7** 支持在 Linux 上的 ChatGPT 或兼容的 Codex Desktop 中划词提问。选中一句话、一个公式或一段代码，点击 **这是什么？** 快速查看解释，或在按钮下方直接输入自己的问题。
+**v0.1.8** 支持在 Linux 上的 ChatGPT 或兼容的 Codex Desktop 中划词提问。选中一句话、一个公式或一段代码，点击 **这是什么？** 快速查看解释，或在按钮下方直接输入自己的问题。
 
 ![划词后出现的“这是什么？”按钮和两行自定义问题](assets/quick-ask-zh.png)
 
@@ -12,6 +12,8 @@
 | 在提问栏输入问题 | 直接回答你的问题。即使手动输入“这是什么？”，插件也不限制回答字数或句数。 |
 | 在回答浮窗底部追问 | 沿用该浮窗的问答历史。所有追问都不受首答的精简要求限制。 |
 | 在回答中再次划词 | 新开一个浮窗，保留原回答。 |
+
+浮窗标题栏显示 **已附上下文** 时，模型会参考选区附近的原文和相关问答。追问沿用打开浮窗时的原文，在回答里再次划词也会带上该回答的片段。显示 **仅选区** 时，可以多选一句原文，或在提问栏补充背景。
 
 提问栏宽度为按钮的 3 倍，随文字增高，超过 6 行后在栏内滚动。按 **Enter** 或点击箭头发送，**Shift+Enter** 换行，**Esc** 取消。回答逐步显示，可拖动标题栏移动浮窗。行内和独立公式由内置 KaTeX 在本地渲染。
 
@@ -26,7 +28,7 @@
 ```bash
 codex plugin marketplace add Winzler-Botawar/Codex-for-Linux-Quick-Ask-Plugin
 codex plugin add codex-selection-explainer@winzler-plugins
-cd "${CODEX_HOME:-$HOME/.codex}/plugins/cache/winzler-plugins/codex-selection-explainer/0.1.7"
+cd "${CODEX_HOME:-$HOME/.codex}/plugins/cache/winzler-plugins/codex-selection-explainer/0.1.8"
 ```
 
 如果已添加市场，请跳过第一行。若安装命令显示的插件目录与上面不同，请进入命令实际输出的目录。
@@ -78,7 +80,9 @@ tail -n 50 ~/.local/share/codex-selection-explainer/helper.log
 
 ## 数据与配置
 
-点击按钮或提问栏时，X11 模式读取选中文字。请求解释或发送问题时，插件通过本机 Codex CLI 的只读临时会话将选区、问题和该浮窗的近期问答发送给配置的模型提供方。X11 模式不读取整段对话，也不需要调试端口。旧版模式还会附带附近文字和压缩后的对话上下文，并在本地 `codex-home/` 中保存 CLI 配置及可用的认证文件副本。请避免选择敏感信息，也不要分享本地运行目录。
+点击按钮或提问栏时，X11 模式读取选中文字，并通过本地 Codex 状态库定位当前账号的本地会话。提交时，插件只在这条会话最近的 16 MiB 记录中匹配选区。匹配成功后，最多附上选区附近 3200 个字符和之前两条消息的摘录，每条最多 1200 个字符。同一词出现多次时优先采用最近的匹配。未保存到本地、排版差异较大或无法匹配时，仅使用选区，不会搜索其他会话。此模式无需调试端口。
+
+旧版模式从选区所在的页面区域提取附近文字和前文，并在本地 `codex-home/` 中保存 CLI 配置及可用的认证文件副本。两种模式都会通过本机 Codex CLI 的只读临时会话，将选区、问题、可用的上下文和该浮窗的近期问答发送给配置的模型提供方。请注意选区和附近内容中的敏感信息，也不要分享本地运行目录。
 
 配置文件为 `~/.local/share/codex-selection-explainer/config.json`。可设置 `codexPath`（CLI 绝对路径）、`model`、`workspaceDir` 和 `timeoutMs`（后台默认 120000 毫秒）。浮窗另有 90 秒请求超时。回答没有插件字数限制时，模型本身的输出限制和超时仍然适用。
 

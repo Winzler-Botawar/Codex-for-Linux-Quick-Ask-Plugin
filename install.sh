@@ -51,7 +51,7 @@ EOF
 fi
 
 if [[ "$MODE" == --desktop ]]; then
-  cp "$SOURCE_DIR/src/desktop.py" "$SOURCE_DIR/src/panel.html" "$DEST_DIR/src/"
+  cp "$SOURCE_DIR/src/desktop.py" "$SOURCE_DIR/src/selection_context.py" "$SOURCE_DIR/src/panel.html" "$DEST_DIR/src/"
   mkdir -p "$HOME/.config/systemd/user"
   cat > "$HOME/.config/systemd/user/quick-ask.service" <<EOF
 [Unit]

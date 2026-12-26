@@ -18,6 +18,8 @@ except ValueError:
     gi.require_version("WebKit2", "4.0")
 from gi.repository import Gtk, Gdk, GdkX11, GLib, Wnck, WebKit2
 
+from selection_context import current_rollout, selection_context
+
 ROOT = Path(__file__).resolve().parent
 display = Gdk.Display.get_default()
 pointer = display.get_default_seat().get_pointer()
@@ -48,7 +50,7 @@ def position(win, x, y, width, height):
 
 
 class Panel:
-    def __init__(self, selection, question=""):
+    def __init__(self, selection, question="", rollout=None, context=None):
         self.window = Gtk.Window(title="Quick Ask")
         self.window.set_decorated(False)
         self.window.set_keep_above(True)
@@ -65,7 +67,7 @@ class Panel:
         manager.register_script_message_handler("quickAsk")
         self.web = WebKit2.WebView.new_with_user_content_manager(manager)
         self.web.set_background_color(Gdk.RGBA(0, 0, 0, 0))
-        self.web.connect("load-changed", self.loaded, selection, question)
+        self.web.connect("load-changed", self.loaded, selection[:12000], question, rollout, context)
         self.window.add(self.web)
         _, x, y = pointer.get_position()
         position(self.window, x, y, 400, 460)
@@ -80,11 +82,19 @@ class Panel:
             return True
         return False
 
-    def loaded(self, web, event, selection, question):
-        if event == WebKit2.LoadEvent.FINISHED:
-            lang = GLib.get_language_names()[0].split(".")[0].replace("_", "-")
-            args = json.dumps([selection[:12000], question])
-            self.js(f"document.documentElement.lang={json.dumps(lang)};window.openQuickAsk(...{args})")
+    def loaded(self, web, event, selection, question, rollout, context):
+        if event != WebKit2.LoadEvent.FINISHED:
+            return
+        lang = GLib.get_language_names()[0].split(".")[0].replace("_", "-")
+
+        def start():
+            # Resolve once per panel, off the GTK thread. Nested panels already
+            # have their own source excerpt and must never look up another chat.
+            source = context if context is not None else selection_context(rollout, selection)
+            args = json.dumps([selection, question, source])
+            GLib.idle_add(self.js, f"document.documentElement.lang={json.dumps(lang)};window.openQuickAsk(...{args})")
+
+        threading.Thread(target=start, daemon=True).start()
 
     def js(self, script):
         if self in panels:
@@ -107,7 +117,7 @@ class Panel:
             _, x, y = pointer.get_position()
             self.window.begin_move_drag(1, x, y, Gdk.CURRENT_TIME)
         elif data.get("selection") and len(panels) < 12:
-            Panel(data["selection"], data.get("question", ""))
+            Panel(data["selection"], data.get("question", ""), context=data.get("context", {}))
         elif "request" in data:
             threading.Thread(target=self.explain, args=(int(data["id"]), data["request"]),
                              daemon=True).start()
@@ -144,6 +154,7 @@ class SelectionAction:
         self.watched = None
         self.user_time = Gdk.Atom.intern("_NET_WM_USER_TIME", False)
         self.selection = None
+        self.rollout = None
         # Keep the passive preview unfocused. Only after clicking the text box
         # do we move the controls into a window that accepts keyboard input.
         self.popup = Gtk.Window(type=Gtk.WindowType.POPUP)
@@ -290,6 +301,7 @@ class SelectionAction:
         self.epoch += 1
         self.hide()
         self.source = None
+        self.rollout = None
         if self.selection is not None:
             self.selection = None
             self.editor.hide()
@@ -367,13 +379,16 @@ class SelectionAction:
         if not text or not text.strip() or len(panels) >= 12:
             self.cancel()
             return
+        # Freeze the source before the composer takes focus.
+        rollout = current_rollout()
         if not edit:
             self.cancel()
-            Panel(text.strip())
+            Panel(text.strip(), "", rollout)
             return
 
         self.epoch += 1  # The preview timeout must never erase a draft.
         self.selection = text.strip()[:12000]
+        self.rollout = rollout
         self.origin = self.popup.get_position()
         self.hide()
         self.popup.remove(self.box)
@@ -409,9 +424,9 @@ class SelectionAction:
             self.open_panel(question)
 
     def open_panel(self, question):
-        selection = self.selection
+        selection, rollout = self.selection, self.rollout
         self.cancel()
-        Panel(selection, question)
+        Panel(selection, question, rollout)
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 
 [中文说明](README.md) · [Install](#install) · [Update](#update) · [Changelog](CHANGELOG.md)
 
-**v0.1.7** lets you ask about selected text in ChatGPT or a compatible Codex Desktop build on Linux. Select a sentence, formula or code snippet, then click **What is this?** for a quick explanation or type your own question below the button.
+**v0.1.8** lets you ask about selected text in ChatGPT or a compatible Codex Desktop build on Linux. Select a sentence, formula or code snippet, then click **What is this?** for a quick explanation or type your own question below the button.
 
 ![The What is this? button and a two-line question about group and phase velocity](assets/quick-ask-en.png)
 
@@ -12,6 +12,8 @@
 | Type your own question | The plugin sets no word, character or sentence limit on the reply, even if you type “What is this?” yourself. |
 | Ask a follow-up at the bottom of the panel | The model receives recent exchanges from that panel. The first answer’s brevity instruction never applies to follow-ups. |
 | Select text inside an answer | Open another panel while keeping the original answer visible. |
+
+**With context** in the panel header means the model receives a source excerpt. Follow-ups keep that excerpt, and selecting text inside an answer carries the relevant part of the answer into the new panel. If you see **Selection only**, select a longer passage or add background in the question field.
 
 The question field is three times as wide as the button. It grows to six lines, then scrolls. Press **Enter** or click the arrow to send, **Shift+Enter** to insert a line break, or **Esc** to cancel. Answers stream into the panel. Drag the title bar to move it. Bundled KaTeX renders inline and display math locally.
 
@@ -26,7 +28,7 @@ Install Git and Node.js 22 or newer, then sign in to Codex CLI. Check your setup
 ```bash
 codex plugin marketplace add Winzler-Botawar/Codex-for-Linux-Quick-Ask-Plugin
 codex plugin add codex-selection-explainer@winzler-plugins
-cd "${CODEX_HOME:-$HOME/.codex}/plugins/cache/winzler-plugins/codex-selection-explainer/0.1.7"
+cd "${CODEX_HOME:-$HOME/.codex}/plugins/cache/winzler-plugins/codex-selection-explainer/0.1.8"
 ```
 
 Skip the first line if you already added the marketplace. If the CLI prints a different installation directory, use that directory for step 2.
@@ -78,7 +80,9 @@ Look for `"ok":true` in the health response and `Injected renderer into` in the 
 
 ## Data and configuration
 
-The X11 companion reads the selection when you click the button or question field. When you request an explanation or send a question, a temporary read-only Codex CLI session sends the selection, question and recent panel history to your configured model provider. X11 mode does not read the surrounding chat or require a debugging port. Legacy mode also includes nearby text and compressed conversation context, and keeps copies of CLI configuration and available authentication files in its local `codex-home/` directory. Avoid sensitive selections and keep the local runtime directory private.
+When you click the button or question field, the X11 companion reads the selection and checks the local Codex state database for the active account’s local chat. On submission, it searches the most recent 16 MiB of that chat’s local log, using the latest matching occurrence if a phrase repeats. A match includes up to 3,200 characters around the selection and excerpts from up to two preceding messages of up to 1,200 characters each. If local history is unavailable or formatting prevents a match, it uses the selection alone. It never searches other chats or requires a debugging port.
+
+Legacy mode extracts nearby text and preceding messages from the relevant page area and keeps copies of CLI configuration and available authentication files in its local `codex-home/` directory. Both modes send the selection, question, available excerpts and recent panel history to your configured model provider through a temporary read-only Codex CLI session. Check the selection and surrounding text for sensitive information and keep the local runtime directory private.
 
 Edit `~/.local/share/codex-selection-explainer/config.json` to set `codexPath` (absolute CLI path), `model`, `workspaceDir` and `timeoutMs` (backend default of 120000 ms). The panel has a separate 90-second request timeout. Model output limits and timeouts still apply to replies without a plugin length limit.
 

@@ -23,7 +23,8 @@ When the foreground application is /usr/lib/chatgpt/ChatGPT, use bash install.sh
 - Selecting text inside an explanation popup shows the same button and can open
   a new popup while the original popup remains visible.
 - Each popup has its own follow-up input. Follow-up answers are appended to that
-  popup and include only that popup's previous question-and-answer history.
+  popup and reuse its source excerpt and recent question-and-answer history.
+- “已附上下文” (“With context”) indicates a source excerpt. On X11 the helper matches the selection in the active account's current local chat, using the most recent match. If the header says “仅选区” (“Selection only”), try selecting a longer sentence or adding context to the question. An unavailable local thread or a formatted selection may have no match. Never fall back to searching unrelated conversations.
 - Inline and display LaTeX formulas are rendered locally with the bundled KaTeX
   assets; invalid formulas fall back to their original text.
 

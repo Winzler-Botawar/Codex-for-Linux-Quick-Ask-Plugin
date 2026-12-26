@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.8 - 2026-12-26
+
+- Include the matching passage and preceding messages for local X11 chats. Show whether the panel has source context.
+- Keep the original excerpt for follow-ups and pass the relevant answer to nested panels.
+- Anchor legacy desktop excerpts to the selected passage, including selections in the middle of long answers.
+
 ## 0.1.7 - 2026-12-26
 
 - Add the Chinese question mark to “这是什么？” and reserve the brevity prompt for the first button-triggered answer.

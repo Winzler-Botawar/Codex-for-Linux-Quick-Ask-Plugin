@@ -27,7 +27,7 @@
   const GROUP_ID = BUTTON_ID + "-group";
   const WINDOW_CLASS = "codex-selection-explainer-window";
   const MAX_SELECTION_LENGTH = 12000;
-  const MAX_CONTEXT_LENGTH = 9000;
+  const MAX_CONTEXT_LENGTH = 4800;
   const MAX_NEARBY_LENGTH = 4000;
   const MAX_WINDOWS = 12;
   const REQUEST_TIMEOUT_MS = 90000;
@@ -37,6 +37,8 @@
   const katex = globalThis.katex;
   const UI_STRINGS = {
     zh: {
+      withContext: "已附上下文",
+      selectionOnly: "仅选区",
       questionHint: "针对选中文字提问…",
       action: "这是什么？",
       title: "这是什么？",
@@ -49,6 +51,8 @@
       close: "关闭",
     },
     en: {
+      withContext: "With context",
+      selectionOnly: "Selection only",
       questionHint: "Ask about the selection…",
       action: "What is this?",
       title: "What is this?",
@@ -61,6 +65,8 @@
       close: "Close",
     },
     ja: {
+      withContext: "文脈あり",
+      selectionOnly: "選択範囲のみ",
       questionHint: "選択した内容について質問…",
       action: "これは何？",
       title: "これは何？",
@@ -73,6 +79,8 @@
       close: "閉じる",
     },
     ko: {
+      withContext: "문맥 포함",
+      selectionOnly: "선택 영역만",
       questionHint: "선택한 내용에 대해 질문…",
       action: "이건 뭐예요?",
       title: "이건 뭐예요?",
@@ -85,6 +93,8 @@
       close: "닫기",
     },
     fr: {
+      withContext: "Avec contexte",
+      selectionOnly: "Sélection seule",
       questionHint: "Question sur la sélection…",
       action: "Qu'est-ce que c'est ?",
       title: "Qu'est-ce que c'est ?",
@@ -97,6 +107,8 @@
       close: "Fermer",
     },
     de: {
+      withContext: "Mit Kontext",
+      selectionOnly: "Nur Auswahl",
       questionHint: "Zur Auswahl fragen…",
       action: "Was ist das?",
       title: "Was ist das?",
@@ -109,6 +121,8 @@
       close: "Schließen",
     },
     es: {
+      withContext: "Con contexto",
+      selectionOnly: "Solo selección",
       questionHint: "Pregunta sobre la selección…",
       action: "¿Qué es esto?",
       title: "¿Qué es esto?",
@@ -121,6 +135,8 @@
       close: "Cerrar",
     },
     ru: {
+      withContext: "С контекстом",
+      selectionOnly: "Только выделение",
       questionHint: "Спросить о выделенном…",
       action: "Что это?",
       title: "Что это?",
@@ -133,6 +149,8 @@
       close: "Закрыть",
     },
     pt: {
+      withContext: "Com contexto",
+      selectionOnly: "Só seleção",
       questionHint: "Pergunte sobre a seleção…",
       action: "O que é isto?",
       title: "O que é isto?",
@@ -145,6 +163,8 @@
       close: "Fechar",
     },
     it: {
+      withContext: "Con contesto",
+      selectionOnly: "Solo selezione",
       questionHint: "Chiedi del testo selezionato…",
       action: "Cos'è questo?",
       title: "Cos'è questo?",
@@ -387,7 +407,15 @@
       color: var(--qa-muted);
       background: transparent;
     }
-    .${WINDOW_CLASS} header button { margin-left: auto; }
+    .${WINDOW_CLASS} .source-status {
+      margin-left: auto;
+      font-size: 12px;
+      font-weight: 400;
+      color: var(--qa-muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
     #${GROUP_ID} #${BUTTON_ID}:hover, .${WINDOW_CLASS} header button:hover {
       color: var(--qa-fg);
       background: var(--qa-soft);
@@ -474,10 +502,11 @@
 
   let actionGroup = null;
   const windows = [];
+  const sources = new WeakMap();
 
   if (native) {
-    window.openQuickAsk = (selection, question) => openWindow({
-      selection, rect: { top: 0, left: 0, right: 0 }, context: {},
+    window.openQuickAsk = (selection, question, context = {}) => openWindow({
+      selection, rect: { top: 0, left: 0, right: 0 }, context,
     }, question);
   }
 
@@ -539,110 +568,79 @@
     return {
       selection: truncate(text, MAX_SELECTION_LENGTH),
       rect,
-      context: collectSelectionContext(element, text),
+      context: collectSelectionContext(element, range, text),
     };
   }
 
-  function collectSelectionContext(element, selectedText) {
-    const conversationRoot = findConversationRoot(element);
-    const nearbyRoot = findNearbyRoot(element);
-    const conversation = compressText(
-      collectVisibleText(conversationRoot),
-      MAX_CONTEXT_LENGTH,
-    );
-    const nearby = compressText(
-      collectVisibleText(nearbyRoot || element?.parentElement),
-      MAX_NEARBY_LENGTH,
-    );
+  function collectSelectionContext(element, range, text) {
+    const panel = element?.closest(`.${WINDOW_CLASS}`);
+    if (panel) {
+      const parent = sources.get(panel);
+      const source = element.closest(".output, .turn-user, .quote") || panel.querySelector(".body");
+      if (!parent || !source.contains(element)) return {};
+      const nearby = excerpt(source, range, text, true);
+      const question = element.closest(".turn")?.querySelector(".turn-user")?.textContent;
+      const conversation = [
+        parent.context.conversation, parent.context.nearby || parent.selection, question,
+      ].filter(Boolean).join("\n").slice(-MAX_CONTEXT_LENGTH);
+      return { conversation, nearby };
+    }
 
-    return {
-      title: document.title || "",
-      url: location.href || "",
-      origin: location.origin || "",
-      path: location.pathname || "",
-      selectedElement: element ? element.tagName.toLowerCase() : "",
-      selectedText: truncate(selectedText, 4000),
-      conversation,
-      nearby,
-    };
-  }
-
-  function findConversationRoot(element) {
-    const candidates = [];
-    document.querySelectorAll(
-      'main, .app-shell-main-content-viewport, .main-surface, [class*="thread-page"], [class*="thread"], [class*="conversation"]',
-    ).forEach((node) => candidates.push(node));
-    if (element) {
-      const message = element.closest(
-        '[class*="thread"], [class*="conversation"], [class*="message"], [class*="markdown"]',
-      );
-      if (message) {
-        candidates.push(message);
+    // Only use ancestors of this selection. A second thread or panel can be
+    // much larger than the one containing the selected text.
+    const message = element?.closest(
+      '[data-message-author-role], [data-testid*="message"], [class*="markdown"], [class*="message"], article',
+    );
+    const chat = element?.closest(
+      '[data-thread-id], [data-conversation-id], [role="log"], main, .app-shell-main-content-viewport, .main-surface, [class*="thread-page"]',
+    );
+    const root = message || element?.closest("p, li, pre, blockquote, tr") || element;
+    const nearby = excerpt(root, range, text);
+    // Start before the message so even a very long answer keeps its question.
+    let conversation = "";
+    if (chat && chat !== root && chat.contains(root)) {
+      const walker = document.createTreeWalker(chat, NodeFilter.SHOW_TEXT);
+      walker.currentNode = root;
+      let node;
+      while (conversation.length < MAX_CONTEXT_LENGTH && (node = walker.previousNode())) {
+        if (visibleText(node, false)) conversation = node.data + "\n" + conversation;
       }
+      conversation = conversation.slice(-MAX_CONTEXT_LENGTH).trim();
     }
-    return candidates
-      .filter(Boolean)
-      .sort((a, b) => textLength(b) - textLength(a))[0] || document.body;
+    return { conversation, nearby };
   }
 
-  function findNearbyRoot(element) {
-    if (!element) {
-      return null;
-    }
-    return element.closest(
-      '[class*="markdown"], [class*="message"], [class*="thread"], [data-testid*="message"], [data-testid*="thread"]',
-    ) || element.parentElement;
+  function visibleText(node, inPanel) {
+    const el = node.parentElement;
+    if (!el || el.closest(`#${GROUP_ID}, style, script, noscript, svg, nav, header, button, [hidden], [aria-hidden="true"]`)) return false;
+    if (!inPanel && el.closest(`.${WINDOW_CLASS}`)) return false;
+    return el.getClientRects().length && getComputedStyle(el).visibility !== "hidden";
   }
 
-  function collectVisibleText(root) {
-    if (!root) {
-      return "";
-    }
-    const chunks = [];
+  // Clip around the actual range, even for a repeated word in the middle of
+  // a long message. Keep the preceding question separate from the excerpt.
+  function excerpt(root, range, text, inPanel = false) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let before = "";
+    let after = "";
     let node;
     while ((node = walker.nextNode())) {
-      const parent = node.parentElement;
-      if (!parent || isNoiseElement(parent)) {
-        continue;
+      if (!visibleText(node, inPanel)) continue;
+      const part = node.data;
+      if (range.comparePoint(node, 0) < 0) {
+        const left = node === range.startContainer ? part.slice(0, range.startOffset) : part;
+        before = (before + "\n" + left).slice(-MAX_CONTEXT_LENGTH);
       }
-      const text = node.textContent.replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
-      if (text) {
-        chunks.push(text);
+      if (range.comparePoint(node, part.length) > 0) {
+        const right = node === range.endContainer ? part.slice(range.endOffset) : part;
+        after += right + "\n";
+        if (after.length >= MAX_NEARBY_LENGTH) break;
       }
     }
-    return chunks.join("\n");
-  }
-
-  function isNoiseElement(element) {
-    if (
-      element.closest(`#${GROUP_ID}, .${WINDOW_CLASS}`) ||
-      element.closest("style, script, noscript, svg, nav, header")
-    ) {
-      return true;
-    }
-    if (element.closest("[hidden], [aria-hidden='true']")) {
-      return true;
-    }
-    const style = getComputedStyle(element);
-    return style.display === "none" || style.visibility === "hidden";
-  }
-
-  function compressText(text, maxLength) {
-    const normalized = String(text || "")
-      .replace(/[ \t]+\n/g, "\n")
-      .replace(/\n{3,}/g, "\n\n")
-      .trim();
-    if (normalized.length <= maxLength) {
-      return normalized;
-    }
-    const head = Math.floor(maxLength * 0.7);
-    const tail = Math.max(120, maxLength - head - 24);
-    return `${normalized.slice(0, head).trimEnd()}\n...[上下文过长，已压缩]...\n${normalized.slice(-tail).trimStart()}`;
-  }
-
-  function textLength(element) {
-    return element?.textContent?.length || 0;
+    const room = Math.max(0, MAX_NEARBY_LENGTH - text.length);
+    const left = Math.min(before.length, Math.max(Math.floor(room / 2), room - after.length));
+    return (before.slice(before.length - left) + text + after.slice(0, room - left))
+      .slice(0, MAX_NEARBY_LENGTH).trim();
   }
 
   function getRangeRect(range) {
@@ -699,7 +697,7 @@
       if (group !== actionGroup) return;
       removeActionButton();
       window.getSelection()?.removeAllRanges();
-      if (native) postNative({ selection: snapshot.selection, question });
+      if (native) postNative({ selection: snapshot.selection, question, context: snapshot.context });
       else openWindow(snapshot, question);
     };
     button.addEventListener("mousedown", event => event.preventDefault());
@@ -762,6 +760,7 @@
     win.innerHTML = `
       <header>
         ${askIcon}${title}
+        <span class="source-status"></span>
         <button type="button" title="${strings.close}" aria-label="${strings.close}">${icon("M6 6l12 12M18 6 6 18")}</button>
       </header>
       <div class="body">
@@ -782,6 +781,10 @@
         <button type="submit" title="${strings.ask}" aria-label="${strings.ask}">${icon("M12 20V4m-7 7 7-7 7 7")}</button>
       </form>
     `;
+    sources.set(win, snapshot);
+    const { nearby, conversation } = snapshot.context;
+    const attached = conversation || (nearby && nearby !== snapshot.selection);
+    win.querySelector(".source-status").textContent = attached ? strings.withContext : strings.selectionOnly;
     win.querySelector(".quote").textContent = snapshot.selection;
     const output = win.querySelector(".output");
     if (customQuestion) {
