@@ -467,6 +467,37 @@ kbd {
   padding: 3px 2px 0;
   overflow-wrap: anywhere;
 }
+.image-options {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: 34px;
+  padding-bottom: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  user-select: none;
+}
+.image-options [role="group"] {
+  display: flex;
+  background: var(--chip);
+  border-radius: 9px;
+  padding: 2px;
+}
+.image-options button {
+  width: 64px;
+  height: 24px;
+  gap: 5px;
+  border-radius: 7px;
+}
+.image-options svg {
+  width: 14px;
+  height: 14px;
+}
+.image-options [aria-pressed="true"] {
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: 0 1px 3px #0001;
+}
 .shot {
   display: block;
   width: 100%;
@@ -631,6 +662,40 @@ kbd {
 }
 .compact form {
   border-radius: 22px;
+}
+.include-screen {
+  flex: none;
+  width: 84px;
+  height: 30px;
+  gap: 5px;
+  border-radius: 15px;
+  background: var(--chip);
+  font-size: 12px;
+}
+.include-screen span {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+}
+.include-screen[aria-checked="true"] {
+  background: var(--light);
+  color: var(--accent);
+}
+.include-screen[aria-checked="true"] span {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.include-screen svg {
+  width: 12px;
+  height: 12px;
+  color: var(--bg);
+  stroke-width: 3;
+}
+.include-screen:hover {
+  box-shadow: inset 0 0 0 1px var(--heavy);
 }
 textarea {
   resize: none;

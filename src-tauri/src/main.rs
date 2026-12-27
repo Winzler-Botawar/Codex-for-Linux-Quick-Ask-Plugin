@@ -29,6 +29,8 @@ use tauri::{
 struct Source {
     text: String,
     image: String,
+    screen: String,
+    region: String,
     context: String,
     name: String,
 }
@@ -286,7 +288,7 @@ fn text_or_capture(app: &AppHandle, force: bool, passive: bool) {
                             text,
                             context: ctx,
                             name,
-                            image: String::new(),
+                            ..Source::default()
                         },
                         point,
                         passive,
@@ -397,7 +399,7 @@ fn nested(window: Window, app: AppHandle, selection: String, excerpt: String) {
         text: selection.chars().take(12000).collect(),
         context: ctx,
         name: "来自 Quick Ask".into(),
-        image: String::new(),
+        ..Source::default()
     };
     drop(list);
     glib::idle_add_once(move || panel(&app, source, capture::pointer(), false));

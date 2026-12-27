@@ -77,6 +77,18 @@ impl Rect {
     fn drag((x, y): Point, (a, b): Point) -> Self {
         Rect(x.min(a), y.min(b), (x - a).abs(), (y - b).abs())
     }
+    fn location(self, width: i32, height: i32) -> String {
+        let Rect(x, y, w, h) = self;
+        let px = 100.0 / width as f64;
+        let py = 100.0 / height as f64;
+        format!(
+            "以整屏左上角为原点，选区横向范围为屏宽的 {:.2}% 至 {:.2}%，纵向范围为屏高的 {:.2}% 至 {:.2}%。",
+            f64::from(x) * px,
+            f64::from(x + w) * px,
+            f64::from(y) * py,
+            f64::from(y + h) * py,
+        )
+    }
     fn contains(self, (x, y): Point) -> bool {
         x >= self.0 && y >= self.1 && x < self.0 + self.2 && y < self.1 + self.3
     }
@@ -168,8 +180,7 @@ fn watch(win: &gtk::Window, tip: gtk::Label, area: Rc<Area>, pid: u32, origin: P
         glib::ControlFlow::Continue
     });
 }
-fn submit_crop(app: &AppHandle, mut crop: gdk_pixbuf::Pixbuf, desc: String, point: Point) {
-    let (width, height) = (crop.width(), crop.height());
+fn encode_png(mut crop: gdk_pixbuf::Pixbuf) -> Result<String, glib::Error> {
     let ratio = (2048.0 / f64::from(crop.width().max(crop.height()))).min(1.);
     if ratio < 1. {
         crop = crop
@@ -180,116 +191,201 @@ fn submit_crop(app: &AppHandle, mut crop: gdk_pixbuf::Pixbuf, desc: String, poin
             )
             .unwrap_or(crop)
     }
-    match crop.save_to_bufferv("png", &[("compression", "2")]) {
-        Ok(buf) => panel(
-            app,
-            Source {
-                image: STANDARD.encode(buf),
-                text: String::new(),
-                context: desc,
-                name: format!("截图 · {} × {}", width, height),
-            },
-            point,
-            false,
-        ),
-        Err(_) => crate::notice(app, "无法生成截图"),
+
+    crop.save_to_bufferv("png", &[("compression", "2")])
+        .map(|buf| STANDARD.encode(buf))
+}
+
+fn submit_crop(
+    app: &AppHandle,
+    crop: gdk_pixbuf::Pixbuf,
+    desc: String,
+    point: Point,
+    full: Option<(gdk_pixbuf::Pixbuf, Rect)>,
+) {
+    let app = app.clone();
+    // Release the temporary mouse grab before encoding large images.
+    glib::idle_add_local_once(move || {
+        let name = format!("截图 · {} × {}", crop.width(), crop.height());
+        let Ok(image) = encode_png(crop) else {
+            return crate::notice(&app, "无法生成选区截图");
+        };
+        let mut source = Source {
+            image,
+            name,
+            context: desc,
+            ..Source::default()
+        };
+        if let Some((screen, rect)) = full {
+            let region = rect.location(screen.width(), screen.height());
+            let Ok(png) = encode_png(screen) else {
+                return crate::notice(&app, "无法生成整屏截图");
+            };
+            source.screen = png;
+            source.region = region;
+        }
+        panel(&app, source, point, false);
+    });
+}
+
+// A single clean monitor frame backs both the selection and its context.
+// Selection borders and size hints exist only on the drawing surface.
+struct Frame {
+    image: gdk_pixbuf::Pixbuf,
+    origin: Point,
+    scale: i32,
+    state: Rc<Area>,
+}
+impl Frame {
+    fn capture((mx, my): Point) -> Option<Self> {
+        let geom = gdk::Display::default()?
+            .monitor_at_point(mx, my)?
+            .geometry();
+        let (x, y, w, h) = (geom.x(), geom.y(), geom.width(), geom.height());
+        let root = gdk::Window::default_root_window();
+        let image = root.pixbuf(x, y, w, h)?;
+        let scale = (image.width() / w).max(1);
+        let state = Rc::new(Area {
+            w,
+            h,
+            start: Cell::new(None),
+            cursor: Cell::new((mx - x, my - y)),
+            hit: RefCell::new(None),
+        });
+        Some(Self {
+            origin: (x, y),
+            image,
+            scale,
+            state,
+        })
+    }
+    fn local(&self, (x, y): Point) -> Point {
+        (
+            (x - self.origin.0).clamp(0, self.state.w),
+            (y - self.origin.1).clamp(0, self.state.h),
+        )
+    }
+    fn submit(&self, app: &AppHandle, rect: Rect, desc: String, point: Point, context: bool) {
+        let Rect(x, y, w, h) = rect.clamp(self.state.w, self.state.h);
+        if w < 3 || h < 3 {
+            return;
+        }
+        let s = self.scale;
+        let physical = Rect(x * s, y * s, w * s, h * s);
+        let crop = self.image.new_subpixbuf(x * s, y * s, w * s, h * s);
+        let full = context.then(|| (self.image.clone(), physical));
+        submit_crop(app, crop, desc, point, full)
     }
 }
-pub fn show(app: AppHandle, active: Active, allow_context: bool) {
-    if busy() {
-        dismiss();
+
+struct View {
+    frame: Frame,
+    win: gtk::Window,
+    tip: gtk::Label,
+}
+impl View {
+    fn capture(point: Point) -> Option<Self> {
+        let frame = Frame::capture(point)?;
+        let (x, y) = frame.origin;
+        let state = frame.state.clone();
+        let (w, h) = (state.w, state.h);
+        let scale = frame.scale;
+        let win = gtk::Window::new(gtk::WindowType::Popup);
+        win.set_title("Quick Ask · 框选");
+        win.set_decorated(false);
+        win.set_keep_above(true);
+        win.set_default_size(w, h);
+        win.move_(x, y);
+        win.set_app_paintable(true);
+        win.add_events(
+            gdk::EventMask::POINTER_MOTION_MASK
+                | gdk::EventMask::BUTTON_PRESS_MASK
+                | gdk::EventMask::BUTTON_RELEASE_MASK
+                | gdk::EventMask::KEY_PRESS_MASK,
+        );
+        let overlay = gtk::Overlay::new();
+        let canvas = gtk::DrawingArea::new();
+        overlay.add(&canvas);
+        let tip = gtk::Label::new(Some("拖动框选     Esc 取消"));
+        tip.set_halign(gtk::Align::Center);
+        tip.set_valign(gtk::Align::Start);
+        tip.set_margin_top(24);
+        let css = gtk::CssProvider::new();
+        let _=css.load_from_data(b"label {background:#182c31;color:#f9fffe;font:14px Sans;padding:10px 19px;border-radius:18px;}");
+        tip.style_context()
+            .add_provider(&css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+        overlay.add_overlay(&tip);
+        overlay.set_overlay_pass_through(&tip, true);
+        win.add(&overlay);
+        let img = frame.image.clone();
+        canvas.connect_draw(move |_, cr| {
+            let _ = cr.save();
+            cr.scale(1. / scale as f64, 1. / scale as f64);
+            cr.set_source_pixbuf(&img, 0., 0.);
+            let _ = cr.paint();
+            let _ = cr.restore();
+            cr.set_source_rgba(0.01, 0.06, 0.09, 0.39);
+            cr.rectangle(0., 0., state.w as f64, state.h as f64);
+            let Some(Rect(x, y, w, h)) = state.drag() else {
+                let _ = cr.fill();
+                return glib::Propagation::Stop;
+            };
+            cr.rectangle(x as f64, y as f64, w as f64, h as f64);
+            cr.set_fill_rule(gtk::cairo::FillRule::EvenOdd);
+            let _ = cr.fill();
+            cr.set_source_rgb(0.05, 0.70, 0.56);
+            cr.set_line_width(2.);
+            cr.rectangle(x as f64, y as f64, w as f64, h as f64);
+            let _ = cr.stroke();
+            glib::Propagation::Stop
+        });
+
+        Some(Self { win, tip, frame })
+    }
+}
+
+fn motion(win: &gtk::Window, tip: &gtk::Label, a: &Area, scale: i32, (x, y): Point) {
+    if a.cursor.replace((x, y)) == (x, y) {
         return;
     }
-    let (mx, my) = pointer();
-    let display = gdk::Display::default().unwrap();
-    let geom = display.monitor_at_point(mx, my).unwrap().geometry();
-    let (x, y, w, h) = (geom.x(), geom.y(), geom.width(), geom.height());
-    let root = gdk::Window::default_root_window();
-    let Some(image) = root.pixbuf(x, y, w, h) else {
+    if let Some(r) = a.drag() {
+        tip.set_text(&format!(
+            "{} × {}    松开预览    Esc 取消",
+            r.2 * scale,
+            r.3 * scale
+        ))
+    } else if a.pick().is_some() {
+        tip.set_text("单击选中控件     拖动框选     Esc 取消")
+    } else {
+        tip.set_text("拖动框选     Esc 取消")
+    }
+    tip.set_valign(if y < 100 {
+        gtk::Align::End
+    } else {
+        gtk::Align::Start
+    });
+    tip.set_margin_bottom(24);
+
+    win.queue_draw();
+}
+
+pub fn show(app: AppHandle, active: Active, allow_context: bool) {
+    if busy() {
+        return;
+    }
+    let Some(View { win, tip, frame }) = View::capture(pointer()) else {
         crate::notice(&app, "无法读取当前屏幕");
         return;
     };
-    let scale = (image.width() / w).max(1);
-    let state = Rc::new(Area {
-        w,
-        h,
-        start: Cell::new(None),
-        cursor: Cell::new((mx - x, my - y)),
-        hit: RefCell::new(None),
-    });
-    let win = gtk::Window::new(gtk::WindowType::Popup);
-    win.set_title("Quick Ask · 框选");
-    win.set_decorated(false);
-    win.set_keep_above(true);
-    win.set_default_size(w, h);
-    win.move_(x, y);
-    win.set_app_paintable(true);
-    win.add_events(
-        gdk::EventMask::POINTER_MOTION_MASK
-            | gdk::EventMask::BUTTON_PRESS_MASK
-            | gdk::EventMask::BUTTON_RELEASE_MASK
-            | gdk::EventMask::KEY_PRESS_MASK,
-    );
-    let overlay = gtk::Overlay::new();
-    let canvas = gtk::DrawingArea::new();
-    overlay.add(&canvas);
-    let tip = gtk::Label::new(Some("拖动框选     Esc 取消"));
-    tip.set_halign(gtk::Align::Center);
-    tip.set_valign(gtk::Align::Start);
-    tip.set_margin_top(24);
-    let css = gtk::CssProvider::new();
-    let _=css.load_from_data(b"label {background:#182c31;color:#f9fffe;font:14px Sans;padding:10px 19px;border-radius:18px;}");
-    tip.style_context()
-        .add_provider(&css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
-    overlay.add_overlay(&tip);
-    overlay.set_overlay_pass_through(&tip, true);
-    win.add(&overlay);
-    let state1 = state.clone();
-    let img = image.clone();
-    canvas.connect_draw(move |_, cr| {
-        let _ = cr.save();
-        cr.scale(1. / scale as f64, 1. / scale as f64);
-        cr.set_source_pixbuf(&img, 0., 0.);
-        let _ = cr.paint();
-        let _ = cr.restore();
-        cr.set_source_rgba(0.01, 0.06, 0.09, 0.39);
-        cr.rectangle(0., 0., state1.w as f64, state1.h as f64);
-        let Some(Rect(x, y, w, h)) = state1.drag() else {
-            let _ = cr.fill();
-            return glib::Propagation::Stop;
-        };
-        cr.rectangle(x as f64, y as f64, w as f64, h as f64);
-        cr.set_fill_rule(gtk::cairo::FillRule::EvenOdd);
-        let _ = cr.fill();
-        cr.set_source_rgb(0.20, 0.92, 0.75);
-        cr.set_line_width(2.);
-        cr.rectangle(x as f64, y as f64, w as f64, h as f64);
-        let _ = cr.stroke();
-        glib::Propagation::Stop
-    });
+    let display = gdk::Display::default().unwrap();
+    let (x, y) = frame.origin;
+    let scale = frame.scale;
+    let state = frame.state.clone();
     let a = state.clone();
     let hover_tip = tip.clone();
     win.connect_motion_notify_event(move |win, e| {
         let (x, y) = e.position();
-        a.cursor.set((x as i32, y as i32));
-        if let Some(r) = a.drag() {
-            tip.set_text(&format!(
-                "{} × {}    松开预览    Esc 取消",
-                r.2 * scale,
-                r.3 * scale
-            ))
-        } else if a.pick().is_some() {
-            tip.set_text("单击选中控件     拖动框选     Esc 取消")
-        } else {
-            tip.set_text("拖动框选     Esc 取消")
-        }
-        tip.set_valign(if y < 100. {
-            gtk::Align::End
-        } else {
-            gtk::Align::Start
-        });
-        tip.set_margin_bottom(24);
-        win.queue_draw();
+        motion(win, &tip, &a, scale, (x as i32, y as i32));
         glib::Propagation::Stop
     });
     let a = state.clone();
@@ -310,16 +406,18 @@ pub fn show(app: AppHandle, active: Active, allow_context: bool) {
         }
         let (u, v) = e.position();
         a.cursor.set((u as i32, v as i32));
-        let Some((Rect(left, top, width, height), desc)) = a.pick() else {
+        let Some((rect, desc)) = a.pick() else {
             a.start.set(None);
             return glib::Propagation::Stop;
         };
         dismiss();
-        if width < 3 || height < 3 {
-            return glib::Propagation::Stop;
-        }
-        let crop = image.new_subpixbuf(left * scale, top * scale, width * scale, height * scale);
-        submit_crop(&app, crop, desc, (x + u as i32, y + v as i32));
+        frame.submit(
+            &app,
+            rect,
+            desc,
+            (x + u as i32, y + v as i32),
+            allow_context,
+        );
         glib::Propagation::Stop
     });
     win.connect_key_press_event(|_, e| {

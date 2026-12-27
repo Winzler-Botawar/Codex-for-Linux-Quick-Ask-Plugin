@@ -18,6 +18,7 @@ import {
   EyeOff,
   Image as Picture,
   Keyboard,
+  Monitor,
   MousePointer2,
   RotateCcw,
   ScanLine,
@@ -53,7 +54,13 @@ type Config = {
   automatic: boolean;
   autostart: boolean;
 };
-type Source = { name: string; text: string; image: string; context: string };
+type Source = {
+  name: string;
+  text: string;
+  image: string;
+  screen: string;
+  context: string;
+};
 type Boot = {
   config?: Config;
   source?: Source;
@@ -244,7 +251,7 @@ function Preferences({ boot }: { boot: Boot }) {
         </div>
         <div className="ver">
           <span className="dot" />
-          Linux&nbsp; · &nbsp;v0.1.3
+          Linux&nbsp; · &nbsp;v0.1.4
         </div>
       </aside>
       <main>
@@ -425,7 +432,7 @@ function Preferences({ boot }: { boot: Boot }) {
               <p>每次由你选择内容，确认提问后才会发送给模型。</p>
               <Switch
                 label="获取附近上下文"
-                detail="尝试匹配当前本地 Codex 对话或读取应用提供的控件信息。可在浮窗里预览和移除。"
+                detail="尝试读取附近文字、控件信息或本地 Codex 对话。开启后，截图提问还会默认附上当前显示器的整屏截图。"
                 enabled={c.context}
                 set={(context) => edit({ context })}
               />
@@ -438,9 +445,9 @@ function Preferences({ boot }: { boot: Boot }) {
               <div className="note">
                 <MousePointer2 />
                 <div>
-                  <b>划词与点选</b>
+                  <b>发送前检查截图</b>
                   <small>
-                    在原应用里拖动选中文字，或单击要提问的控件。需要手动框选时，请使用截图提问。发送前可预览选区。
+                    整屏截图可能包含其他窗口和通知。点击「预览选区」检查图片，取消勾选「附上整屏」即可只发送选区图片。文字上下文可单独取消。
                   </small>
                 </div>
               </div>
@@ -501,6 +508,8 @@ function Panel({ boot }: { boot: Boot }) {
   const [pending, busy] = useState(false);
   const [checking, preview] = useState(false);
   const [context, include] = useState(Boolean(s.context));
+  const [screen, includeScreen] = useState(Boolean(s.screen));
+  const [viewScreen, setViewScreen] = useState(false);
   const [sel, select] = useState<{ text: string; excerpt: string } | null>(
     null,
   );
@@ -523,6 +532,7 @@ function Panel({ boot }: { boot: Boot }) {
     area.style.height = Math.min(128, area.scrollHeight) + "px";
     const height =
       (details ? (image ? 320 : 210) : 84) +
+      (details && s.screen ? 34 : 0) +
       Math.max(0, Math.min(128, area.scrollHeight) - 22) +
       (details && checking ? 128 : 0) +
       (details && zoom ? 215 : 0);
@@ -567,6 +577,7 @@ function Panel({ boot }: { boot: Boot }) {
           question: q,
           brief,
           context,
+          screen,
           history: turns.filter((t) => !t.error && t.answer),
         },
         events,
@@ -622,31 +633,60 @@ function Panel({ boot }: { boot: Boot }) {
         {xButton}
       </header>
       <div className="feed" ref={scroll} onMouseUp={selected}>
+        {s.screen && (
+          <div className="image-options">
+            <div role="group" aria-label="预览图片">
+              <button
+                aria-pressed={!viewScreen}
+                onClick={() => setViewScreen(false)}
+              >
+                <ScanLine />
+                选区
+              </button>
+              <button
+                aria-pressed={viewScreen}
+                onClick={() => setViewScreen(true)}
+              >
+                <Monitor />
+                整屏
+              </button>
+            </div>
+            <span>
+              {screen ? "将附上当前显示器的整屏截图" : "仅发送选区图片"}
+            </span>
+          </div>
+        )}
         {image ? (
           <img
             className={"shot" + (zoom ? " zoom" : "")}
             title="点击放大或还原"
             onClick={() => expand(!zoom)}
-            src={"data:image/png;base64," + s.image}
-            alt="即将发送的截图"
+            src={"data:image/png;base64," + (viewScreen ? s.screen : s.image)}
+            alt={viewScreen ? "整屏截图预览" : "选区截图预览"}
           />
         ) : (
           <div className="quote">{s.text}</div>
         )}
         <div className="meta">
-          {image ? <Picture /> : <TextSelect />}
-          <span>{s.name}</span>
+          {viewScreen ? <Monitor /> : image ? <Picture /> : <TextSelect />}
+          <span>{viewScreen ? "当前显示器" : s.name}</span>
           {s.context ? (
             <button
               className={context ? "good" : ""}
               onClick={() => preview(!checking)}
             >
-              {context ? "已附上下文" : "仅选区"}
+              {s.screen
+                ? context
+                  ? "已附文字"
+                  : "未附文字"
+                : context
+                  ? "已附上下文"
+                  : "仅选区"}
               <ChevronDown />
             </button>
-          ) : (
+          ) : !s.screen ? (
             <span>{image ? "仅截图" : "仅选区"}</span>
-          )}
+          ) : null}
         </div>
         {checking && (
           <div className="inspect">
@@ -656,7 +696,7 @@ function Panel({ boot }: { boot: Boot }) {
                 checked={context}
                 onChange={(e) => include(e.target.checked)}
               />
-              发送时附上以下内容
+              {s.screen ? "发送时附上以下文字" : "发送时附上以下内容"}
             </label>
             <div>{s.context}</div>
           </div>
@@ -763,6 +803,22 @@ function Panel({ boot }: { boot: Boot }) {
             }
           }}
         />
+        {s.screen && (
+          <button
+            className="include-screen"
+            type="button"
+            role="checkbox"
+            aria-checked={screen}
+            aria-label="提问时附上当前显示器的整屏截图"
+            title={
+              screen ? "点击取消附加整屏截图" : "点击附上当前显示器的整屏截图"
+            }
+            onClick={() => includeScreen(!screen)}
+          >
+            <span>{screen && <Check />}</span>
+            附上整屏
+          </button>
+        )}
         {pending ? (
           <button
             key="stop"

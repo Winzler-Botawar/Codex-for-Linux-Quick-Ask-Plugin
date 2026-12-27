@@ -31,6 +31,7 @@ try:
  mouse(True);wait(.13);mouse(False);wait(1.35);snap('button')
  ww,hh,x,y=wins()[0];click(x+54,y+17);wait(.85);snap('anspic')
  assert len(received)==3 and received[-1][1]['image_url']['url'].startswith('data:image/png;base64,'),str(received[-1])[:190]
+ assert len(received[-1])==2, 'a single control click should not attach the monitor'
  assert '显示坐标' in received[-1][0]['text'],str(received[-1][0])[:300]
  key(9);wait(.45)
  f.grab_focus();f.select_region(15,17);wait(.18)
