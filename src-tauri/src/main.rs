@@ -38,13 +38,11 @@ struct Session {
     config: Config,
     source: Source,
     cancel: Option<Arc<AtomicBool>>,
-    passive: bool,
 }
 struct Desk {
     config: Mutex<Config>,
     keys: Arc<Keys>,
     sessions: Mutex<HashMap<String, Session>>,
-    epoch: AtomicU64,
     next: AtomicU64,
     error: Mutex<String>,
     ask_item: Mutex<Option<MenuItem<tauri::Wry>>>,
@@ -71,22 +69,6 @@ fn settings(app: &AppHandle) {
 fn notice(app: &AppHandle, msg: &str) {
     *app.state::<Desk>().error.lock().unwrap() = msg.to_owned();
     settings(app)
-}
-fn close_passive(app: &AppHandle) {
-    let d = app.state::<Desk>();
-    let old: Vec<_> = d
-        .sessions
-        .lock()
-        .unwrap()
-        .iter()
-        .filter(|(_, s)| s.passive)
-        .map(|(k, _)| k.clone())
-        .collect();
-    for key in old {
-        if let Some(w) = app.get_webview_window(&key) {
-            let _ = w.close();
-        }
-    }
 }
 // Keep the gap between the controls transparent and click-through on X11,
 // including on desktops without a compositing window manager.
@@ -117,8 +99,7 @@ fn frame_shape(win: &gtk::ApplicationWindow, w: i32, h: i32) {
     }
     win.shape_combine_region(Some(&mask));
 }
-fn panel(app: &AppHandle, source: Source, point: (i32, i32), passive: bool) {
-    close_passive(app);
+fn panel(app: &AppHandle, source: Source, point: (i32, i32)) {
     let d = app.state::<Desk>();
     if d.sessions.lock().unwrap().len() >= 10 {
         notice(app, "已有 10 个问答窗口，请先关闭一部分");
@@ -143,7 +124,6 @@ fn panel(app: &AppHandle, source: Source, point: (i32, i32), passive: bool) {
             config,
             source,
             cancel: None,
-            passive,
         },
     );
     let build = WebviewWindowBuilder::new(app, &key, WebviewUrl::default())
@@ -152,7 +132,7 @@ fn panel(app: &AppHandle, source: Source, point: (i32, i32), passive: bool) {
         .visible(false)
         .skip_taskbar(true)
         .always_on_top(true)
-        .focused(!passive)
+        .focused(true)
         .inner_size(w as f64, h as f64)
         .transparent(true)
         .min_inner_size(324., 84.)
@@ -166,47 +146,26 @@ fn panel(app: &AppHandle, source: Source, point: (i32, i32), passive: bool) {
     }
     if let Ok(native) = build.unwrap().gtk_window() {
         use gtk::prelude::WidgetExt;
-        if passive {
-            gtk::prelude::GtkWindowExt::set_focus_on_map(&native, false);
-        } else {
-            // X11 sends the selection click outside GTK. Present a manual
-            // panel with a fresh server timestamp so Mutter focuses it.
-            use gtk::prelude::{Cast, GtkWindowExt, WidgetExtManual};
-            native.add_events(gdk::EventMask::PROPERTY_CHANGE_MASK);
-            native.connect_map(|win| {
-                if let Some(surface) = win
-                    .window()
-                    .and_then(|s| s.downcast::<gdkx11::X11Window>().ok())
-                {
-                    let time = gdkx11::functions::x11_get_server_time(&surface);
-                    surface.set_user_time(time);
-                    win.present_with_time(time);
-                }
-            });
-        }
+        // X11 sends the selection click outside GTK. Present a manual
+        // panel with a fresh server timestamp so Mutter focuses it.
+        use gtk::prelude::{Cast, GtkWindowExt, WidgetExtManual};
+        native.add_events(gdk::EventMask::PROPERTY_CHANGE_MASK);
+        native.connect_map(|win| {
+            if let Some(surface) = win
+                .window()
+                .and_then(|s| s.downcast::<gdkx11::X11Window>().ok())
+            {
+                let time = gdkx11::functions::x11_get_server_time(&surface);
+                surface.set_user_time(time);
+                win.present_with_time(time);
+            }
+        });
         frame_shape(&native, w, h);
         let size = std::cell::Cell::new((w, h));
         native.connect_size_allocate(move |win, alloc| {
             let next = (alloc.width(), alloc.height());
             if size.replace(next) != next {
                 frame_shape(win, next.0, next.1);
-            }
-        });
-    }
-    if passive {
-        let handle = app.clone();
-        glib::timeout_add_local_once(Duration::from_secs(8), move || {
-            let auto = handle
-                .state::<Desk>()
-                .sessions
-                .lock()
-                .unwrap()
-                .get(&key)
-                .is_some_and(|s| s.passive);
-            if auto {
-                if let Some(w) = handle.get_webview_window(&key) {
-                    let _ = w.close();
-                }
             }
         });
     }
@@ -217,85 +176,13 @@ fn quick_ask(app: &AppHandle) {
         if capture::busy() {
             return;
         }
-        close_passive(&app);
         let context = app.state::<Desk>().config.lock().unwrap().context;
         capture::pick(app, context);
     });
 }
-fn ask_selection(app: &AppHandle, passive: bool) {
-    let a = app.clone();
-    glib::idle_add_once(move || {
-        let desk = a.state::<Desk>();
-        if capture::busy() {
-            return;
-        }
-        let active = desk.keys.active();
-        if passive && active.pid == std::process::id() {
-            return;
-        }
-        let context = desk.config.lock().unwrap().context;
-        if !active.primary {
-            if !passive {
-                quick_ask(&a)
-            }
-            return;
-        }
-        let point = capture::pointer();
-        let pid = active.pid;
-        let epoch = desk.epoch.load(Ordering::Relaxed);
-        let done = std::rc::Rc::new(std::cell::Cell::new(false));
-        let fallback = done.clone();
-        let backup = a.clone();
-        glib::timeout_add_local_once(Duration::from_millis(650), move || {
-            if !fallback.replace(true) && !passive {
-                quick_ask(&backup)
-            }
-        });
-        gtk::Clipboard::get(&gdk::SELECTION_PRIMARY).request_text(move |_, txt| {
-            if done.replace(true) {
-                return;
-            }
-            let text: String = txt.unwrap_or("").trim().chars().take(12000).collect();
-            if text.is_empty() {
-                if !passive {
-                    quick_ask(&a)
-                }
-                return;
-            }
-            let name = if active.class.is_empty() {
-                "已选文字".into()
-            } else {
-                active.class
-            };
-            thread::spawn(move || {
-                let ctx = if context {
-                    capture::nearby(pid, &text, point).unwrap_or_default()
-                } else {
-                    String::new()
-                };
-                glib::idle_add_once(move || {
-                    if passive && epoch != a.state::<Desk>().epoch.load(Ordering::Relaxed) {
-                        return;
-                    }
-                    panel(
-                        &a,
-                        Source {
-                            text,
-                            context: ctx,
-                            name,
-                            ..Source::default()
-                        },
-                        point,
-                        passive,
-                    )
-                });
-            });
-        });
-    });
-}
 fn refresh(d: &Desk, c: &Config) {
     if let Some(item) = d.ask_item.lock().unwrap().as_ref() {
-        let _ = item.set_text(format!("快速提问    {}", c.ask_key));
+        let _ = item.set_text(format!("提问快捷键    {}", c.ask_key));
     }
 }
 #[derive(Serialize)]
@@ -304,7 +191,6 @@ struct Boot {
     source: Option<Source>,
     provider: String,
     error: String,
-    passive: bool,
 }
 #[tauri::command]
 fn boot(window: Window, desk: tauri::State<'_, Desk>) -> Boot {
@@ -322,7 +208,6 @@ fn boot(window: Window, desk: tauri::State<'_, Desk>) -> Boot {
         source: s.map(|s| s.source.clone()),
         provider,
         error: desk.error.lock().unwrap().clone(),
-        passive: s.is_some_and(|s| s.passive),
     }
 }
 #[tauri::command]
@@ -342,12 +227,6 @@ fn save(window: Window, desk: tauri::State<'_, Desk>, mut config: Config) -> Res
     *old = config;
     desk.error.lock().unwrap().clear();
     Ok(())
-}
-#[tauri::command]
-fn activate(window: Window, desk: tauri::State<'_, Desk>) {
-    if let Some(s) = desk.sessions.lock().unwrap().get_mut(window.label()) {
-        s.passive = false
-    }
 }
 #[tauri::command]
 fn grow(window: Window, height: i32, chat: bool, compact: bool) -> Result<(), String> {
@@ -396,7 +275,7 @@ fn nested(window: Window, app: AppHandle, selection: String, excerpt: String) {
         ..Source::default()
     };
     drop(list);
-    glib::idle_add_once(move || panel(&app, source, capture::pointer(), false));
+    glib::idle_add_once(move || panel(&app, source, capture::pointer()));
 }
 #[tauri::command]
 fn preferences(app: AppHandle) {
@@ -426,7 +305,6 @@ async fn ask(
         if session.cancel.is_some() {
             return Err("正在回答上一个问题".into());
         }
-        session.passive = false;
         session.cancel = Some(cancel.clone());
         (session.config.clone(), session.source.clone())
     };
@@ -444,9 +322,10 @@ async fn ask(
 }
 fn dispatch(app: &AppHandle, msg: &str) {
     match msg {
-        "--tray" => (),
-        "--ask" | "--capture" => quick_ask(app),
-        "--text" => ask_selection(app, false),
+        // The GNOME media-keys daemon launches our shortcut command.
+        // Other X11 desktops deliver key events directly to Keys::listen.
+        "--ask" if app.state::<Desk>().keys.uses_gnome() => quick_ask(app),
+        "--tray" | "--ask" | "--text" | "--capture" => (),
         "--quit" => app.exit(0),
         _ => settings(app),
     }
@@ -481,7 +360,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         config: Mutex::new(config),
         keys: keys.clone(),
         sessions: Mutex::new(HashMap::new()),
-        epoch: AtomicU64::new(0),
         next: AtomicU64::new(1),
         error: Mutex::new(error),
         ask_item: Mutex::new(None),
@@ -494,18 +372,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             grow,
             ask,
             stop,
-            activate,
             nested,
             preferences
         ])
         .setup(move |app| {
             let item = |id: &str, t: &str| MenuItem::with_id(app, id, t, true, None::<&str>);
-            let ask = item("--ask", "快速提问")?;
-            let text = item("--text", "使用已选文字")?;
+            let ask = MenuItem::with_id(app, "shortcut", "快速提问", false, None::<&str>)?;
             let settings_item = item("--settings", "模型与设置…")?;
             let quit = item("--quit", "退出 Quick Ask")?;
             let sep = PredefinedMenuItem::separator(app)?;
-            let menu = Menu::with_items(app, &[&ask, &text, &sep, &settings_item, &quit])?;
+            let menu = Menu::with_items(app, &[&ask, &sep, &settings_item, &quit])?;
             let icon = app.default_window_icon().unwrap().clone();
             TrayIconBuilder::new()
                 .icon(icon)

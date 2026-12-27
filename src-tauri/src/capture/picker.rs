@@ -5,7 +5,7 @@ use crate::{badge, panel, Desk, Source};
 use gtk::{gdk::prelude::*, prelude::*};
 use std::{
     io::Write,
-    sync::{atomic::Ordering, mpsc},
+    sync::mpsc,
     thread,
     time::{Duration, Instant},
 };
@@ -13,8 +13,10 @@ use tauri::{AppHandle, Manager};
 use x11rb::{
     connection::Connection,
     protocol::{
-        xfixes::ConnectionExt as _,
-        xproto::{Allow, ButtonIndex, ConnectionExt, EventMask, GrabMode, KeyButMask, Window},
+        xfixes::{ConnectionExt as _, SelectionEventMask},
+        xproto::{
+            Allow, AtomEnum, ButtonIndex, ConnectionExt, EventMask, GrabMode, KeyButMask, Window,
+        },
         Event,
     },
     rust_connection::RustConnection,
@@ -141,6 +143,15 @@ impl Input {
             && (top + bottom).abs_diff(2 * c.yhot) <= 4
     }
     fn route(&self, native: bool) -> Result<(), Error> {
+        if native {
+            // Only observe PRIMARY during this one shortcut-initiated text gesture.
+            // Subscribe before replaying the press. Dropping Input unsubscribes.
+            self.conn.xfixes_select_selection_input(
+                self.root,
+                AtomEnum::PRIMARY.into(),
+                SelectionEventMask::SET_SELECTION_OWNER,
+            )?;
+        }
         self.conn.allow_events(
             if native {
                 Allow::REPLAY_POINTER
@@ -157,7 +168,7 @@ impl Input {
 struct Press {
     start: Point,
     pid: u32,
-    epoch: u64,
+    selection_owner: Window,
     at: Instant,
     result: mpsc::Receiver<Target>,
     target: Option<Target>,
@@ -166,7 +177,7 @@ struct Press {
 }
 
 enum Selection {
-    Text(u32, Point, Point),
+    Text(u32, Window, Point, Point),
     Control(Option<Hit>, Point),
     Screenshot(Point, Point),
     Cancel,
@@ -193,7 +204,6 @@ impl Picker {
                 Event::ButtonPress(b) => {
                     self.badge.hide();
                     let start = logical(b.root_x, b.root_y);
-                    let epoch = desk.epoch.load(Ordering::Relaxed);
                     let pid = desk.keys.app_at_pointer();
                     let result = inspect(if self.context { pid } else { 0 }, start);
                     let native = if b.state.contains(KeyButMask::CONTROL) {
@@ -207,13 +217,18 @@ impl Picker {
                     self.press = Some(Press {
                         start,
                         pid,
-                        epoch,
+                        selection_owner: NONE,
                         at: Instant::now(),
                         result,
                         target: None,
                         native,
                         release: None,
                     });
+                }
+                Event::XfixesSelectionNotify(e) => {
+                    if let Some(p) = self.press.as_mut() {
+                        p.selection_owner = e.owner;
+                    }
                 }
                 Event::ButtonRelease(b) => {
                     if let Some(p) = self.press.as_mut() {
@@ -290,12 +305,13 @@ impl Picker {
             if released.elapsed() < Duration::from_millis(95) {
                 return Ok(None);
             }
-            let active = desk.keys.active();
-            if p.epoch != desk.epoch.load(Ordering::Relaxed)
-                && active.primary
-                && (p.pid == 0 || active.pid == 0 || active.pid == p.pid)
-            {
-                return Ok(Some(Selection::Text(p.pid, p.start, end)));
+            if p.selection_owner != NONE && desk.keys.selection_matches(p.pid, p.selection_owner) {
+                return Ok(Some(Selection::Text(
+                    p.pid,
+                    p.selection_owner,
+                    p.start,
+                    end,
+                )));
             }
             // A failed text gesture should never become a screenshot of a
             // neighboring control, nor should it reuse the previous PRIMARY.
@@ -346,8 +362,6 @@ pub fn pick(app: AppHandle, context: bool) {
                 Selection::Cancel
             }
         };
-        // Suppress the pending automatic popup for this same native drag.
-        d.epoch.fetch_add(1, Ordering::Relaxed);
         picker.badge.hide();
         picker.badge.close();
         drop(picker.drag.take());
@@ -369,7 +383,9 @@ pub fn pick(app: AppHandle, context: bool) {
                 });
                 return glib::ControlFlow::Break;
             }
-            Selection::Text(pid, start, end) => selected(&app, pid, start, end, context),
+            Selection::Text(pid, owner, start, end) => {
+                selected(&app, pid, owner, start, end, context)
+            }
             Selection::Control(hit, point) => control(&app, hit, point),
             Selection::Cancel => (),
         }
@@ -378,12 +394,11 @@ pub fn pick(app: AppHandle, context: bool) {
     });
 }
 
-fn selected(app: &AppHandle, pid: u32, start: Point, end: Point, context: bool) {
+fn selected(app: &AppHandle, pid: u32, owner: Window, start: Point, end: Point, context: bool) {
     let app = app.clone();
-    let epoch = app.state::<Desk>().epoch.load(Ordering::Relaxed);
     gtk::Clipboard::get(&gdk::SELECTION_PRIMARY).request_text(move |_, txt| {
         let text: String = txt.unwrap_or("").trim().chars().take(12000).collect();
-        if text.is_empty() || app.state::<Desk>().epoch.load(Ordering::Relaxed) != epoch {
+        if text.is_empty() || !app.state::<Desk>().keys.selection_matches(pid, owner) {
             return;
         }
         thread::spawn(move || {
@@ -398,7 +413,7 @@ fn selected(app: &AppHandle, pid: u32, start: Point, end: Point, context: bool) 
                 name: "已选文字".into(),
                 ..Source::default()
             };
-            glib::idle_add_once(move || panel(&app, source, end, false));
+            glib::idle_add_once(move || panel(&app, source, end));
         });
     });
 }

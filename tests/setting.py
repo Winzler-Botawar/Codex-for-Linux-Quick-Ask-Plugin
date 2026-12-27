@@ -1,7 +1,7 @@
 from smoke import *
 import json
 cfg=base/'config/quick-ask-desktop/settings.json'
-cfg.write_text(json.dumps({'captureKey': 'Shift+Win+A'}))  # Previous release.
+cfg.write_text(json.dumps({'captureKey': 'Shift+Win+A', 'automatic': True}))  # Previous release.
 w,f=fixture()
 p=launch()
 try:
@@ -11,7 +11,7 @@ try:
  config=json.loads(cfg.read_text())
  print('check saved, key:',config['askKey'])
  assert config['askKey']=='Shift+Win+W' and not config['token']
- assert 'captureKey' not in config
+ assert 'captureKey' not in config and 'automatic' not in config
  key(9);wait(.45);w.present();f.grab_focus();wait(.3);f.select_region(15,17);wait(.3)
  key(50,133,24);wait(.4);assert not badge() and not wins()
  key(50,133,25);wait(.65);assert badge() and not wins(),wins()

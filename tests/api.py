@@ -20,9 +20,11 @@ cfg.write_text(json.dumps({'provider':'api','model':'Demo','endpoint':'http://12
 w,f=fixture()
 p=launch()
 try:
- wait(1);f.select_region(15,17);wait(.25);other('--text');wait(1.25);snap('ask')
+ wait(1);selected=ask_for_term(f);snap('ask')
+ assert not received
  ww,hh,x,y=wins()[0];click(x+54,y+17);wait(.95);snap('answer')
- assert len(received)==1 and '250' in received[0] and '地球' in received[0],received
+ assert len(received)==1 and '250' in received[0],received
+ assert f'选区：{selected}\n' in received[0] and '地球' in received[0],received
  ww,hh,x,y=wins()[0];click(x+60,y+hh-30);paste('你如何确定？');key(36);wait(1.3);snap('answer2')
  assert len(received)==2 and '250' not in received[-1] and '如何确定' in received[-1] and '北极点' in received[-1],received
  key(9);wait(.4);f.select_region(15,17);wait(.25)

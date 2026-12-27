@@ -16,7 +16,6 @@ pub struct Config {
     pub remember: bool,
     pub ask_key: String,
     pub context: bool,
-    pub automatic: bool,
     pub autostart: bool,
 }
 impl Default for Config {
@@ -30,7 +29,6 @@ impl Default for Config {
             remember: false,
             ask_key: "Shift+Win+Q".into(),
             context: true,
-            automatic: false,
             autostart: false,
         }
     }
@@ -108,15 +106,14 @@ impl Config {
 #[test]
 fn legacy_settings_keep_custom_ask_key() {
     let config: Config = serde_json::from_value(serde_json::json!({
-        "askKey": "Ctrl+Alt+Q", "captureKey": "Ctrl+Alt+A", "context": false
+        "askKey": "Ctrl+Alt+Q", "captureKey": "Ctrl+Alt+A", "context": false, "automatic": true
     }))
     .unwrap();
     assert_eq!(config.ask_key, "Ctrl+Alt+Q");
     assert!(!config.context);
-    assert!(serde_json::to_value(config)
-        .unwrap()
-        .get("captureKey")
-        .is_none());
+    let saved = serde_json::to_value(config).unwrap();
+    assert!(saved.get("captureKey").is_none());
+    assert!(saved.get("automatic").is_none());
 }
 
 #[test]

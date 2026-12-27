@@ -136,7 +136,7 @@ fn submit_crop(
             source.screen = png;
             source.region = region;
         }
-        panel(&app, source, point, false);
+        panel(&app, source, point);
     });
 }
 

@@ -88,16 +88,14 @@ w, field = fixture()
 p = subprocess.Popen([bin, '--tray'], env=env)
 try:
     wait(1)
-    field.select_region(15, 17)
-    wait(.25)
-    subprocess.run([bin, '--text'], env=env, check=True, timeout=4)
-    wait(1.25)
+    selected = ask_for_term(field)
+    assert not (home / 'prompts').exists()
     _, _, left, top = wins()[0]
     click(left + 54, top + 17)
     first, sizes = result(1)
     assert not sizes
     assert (home / 'failed-start').exists()
-    assert '极点' in first and '这是什么？' in first
+    assert f'选区：{selected}\n' in first and '地球' in first and '这是什么？' in first
     _, height, left, top = wins()[0]
     click(left + 60, top + height - 30)
     paste('你如何确定？')

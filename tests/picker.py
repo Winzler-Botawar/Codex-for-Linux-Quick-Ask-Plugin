@@ -35,7 +35,7 @@ try:
  assert wins()[0][:2]==(380,210),wins()
  key(9);wait(.42)
  for cancel in ('esc','right'):
-  other('--ask');wait(.55);assert badge()
+  key(50,133,24);wait(.55);assert badge()
   if cancel=='esc':
    key(9)
   else:
@@ -44,14 +44,25 @@ try:
   wait(.3)
   assert not badge() and not wins()
  # Blank areas must not open the old fixed-size screenshot.
- move(490,330);other('--ask');wait(.45);click(490,330);wait(.85)
+ move(490,330);key(50,133,24);wait(.45);click(490,330);wait(.85)
  assert not wins() and not badge()
- # A is unbound. The old command-line entry point opens the same picker as Q.
+ # Neither the old A shortcut nor CLI flags may start a picker or panel on Openbox.
  normal=cursor()[2:]
+ original=f.get_text()
  key(50,133,38);wait(.5)
  assert not badge() and not wins() and cursor()[2:]==normal
- other('--capture');wait(.55);assert badge() and not wins()
+ # The unbound keystroke is delivered to the fixture and can replace its selection.
+ print('entry length after A:',len(f.get_text()),'original:',len(original))
+ w.present();wait(.3);f.grab_focus();wait(.15)
+ f.set_text(original);f.select_region(15,17);wait(.25)
+ assert f.get_selection_bounds()==(15,17), f.get_selection_bounds()
+ for flag in ('--text','--capture','--ask'):
+  result=subprocess.run([bin,flag],timeout=4)
+  assert result.returncode==0
+  assert_idle(w,1.3)
+  assert p.poll() is None and f.get_selection_bounds()==(15,17),(flag,p.poll(),f.get_selection_bounds())
+ key(50,133,24);wait(.55);assert badge() and not wins()
  native_drag((320,280),(100,120));mouse(0);wait(1.4)
  assert wins() and wins()[0][:2]==(324,84),wins()
- print('PASS native cursor, click, selection preview, multiline, drag, cancellation and --capture alias')
+ print('PASS native cursor, click, selection preview, multiline, drag, cancellation and disabled CLI')
 finally:end(p)

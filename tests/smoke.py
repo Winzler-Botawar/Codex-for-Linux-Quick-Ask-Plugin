@@ -72,3 +72,28 @@ def native_drag(start,end):
  move(*start);wait(.12);mouse(1);wait(.14)
  move((start[0]+end[0])//2,(start[1]+end[1])//2);wait(.1)
  move(*end);wait(.24)
+
+def assert_idle(window, seconds=.8):
+ # Check continuously so even a short-lived popup or focus change fails.
+ deadline=time.monotonic()+seconds
+ while time.monotonic()<deadline:
+  wait(.08)
+  tree=subprocess.check_output(['xwininfo','-root','-tree'],text=True)
+  opened=[line for line in tree.splitlines() if '"Quick Ask":' in line or '"Quick Ask · ' in line]
+  assert not opened,opened
+  assert window.is_active(), 'Quick Ask took focus'
+
+def ask_for_term(field):
+ # Select the end of the fixture sentence, leaving “地球” only in context.
+ field.select_region(0,0);wait(.15)
+ key(50,133,24);wait(.55)
+ assert badge() and not wins()
+ native_drag((143,145),(420,145))
+ bounds=field.get_selection_bounds()
+ mouse(0)
+ assert bounds and not wins(),bounds
+ selected=field.get_text()[bounds[0]:bounds[1]]
+ assert '极点' in selected and '地球' not in selected,selected
+ wait(1.35)
+ assert len(wins())==1 and not badge(),wins()
+ return selected

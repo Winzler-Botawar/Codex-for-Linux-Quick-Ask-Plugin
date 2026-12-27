@@ -20,6 +20,7 @@ shortcut(old).set_string('binding','<Shift><Super>a')
 Gio.Settings.new(schema).set_strv('custom-keybindings',initial+[old])
 Gio.Settings.sync()
 assert old in bindings()
+(base / 'config/quick-ask-desktop/settings.json').write_text('{"automatic":true}')
 w,f=fixture()
 p=launch()
 try:
@@ -30,7 +31,11 @@ try:
  assert shortcut(pick).get_string('binding')=='<Shift><Super>q'
  assert not shortcut(old).get_string('binding')
  key(9);wait(.5);w.present();wait(.5)
- f.grab_focus();f.select_region(15,17);wait(.6)
+ f.grab_focus();f.select_region(15,17);assert_idle(w)
+ native_drag((52,167),(182,167));mouse(0)
+ assert_idle(w)
+ assert f.get_selection_bounds()
+ f.select_region(15,17);wait(.25)
  move(194,217);wait(.2);arrow=cursor()[2:]
  for seq in [(50,133,24),(133,50,24)]:
   subprocess.run(['fcitx5-remote','-o'],check=True);wait(.3)
@@ -54,6 +59,8 @@ try:
  ww,hh,left,top=wins()[0]
  click(left+230,top+17);wait(.3)
  assert wins()[0][:2]==(380,210),wins()
+ key(9);wait(.6);w.present();wait(.25)
+ f.select_region(0,2);assert_idle(w)
 finally:end(p)
 assert bindings()==initial
-print('PASS GNOME Shell hotkeys in both orders, Fcitx5 input state, picker and cleanup')
+print('PASS GNOME one-shot hotkeys, idle selections, Fcitx5 input state, picker and cleanup')

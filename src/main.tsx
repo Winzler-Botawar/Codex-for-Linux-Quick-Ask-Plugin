@@ -50,7 +50,6 @@ type Config = {
   remember: boolean;
   askKey: string;
   context: boolean;
-  automatic: boolean;
   autostart: boolean;
 };
 type Source = {
@@ -65,7 +64,6 @@ type Boot = {
   source?: Source;
   provider: string;
   error: string;
-  passive: boolean;
 };
 type Turn = {
   question: string;
@@ -250,7 +248,7 @@ function Preferences({ boot }: { boot: Boot }) {
         </div>
         <div className="ver">
           <span className="dot" />
-          Linux&nbsp; · &nbsp;v0.1.5
+          Linux&nbsp; · &nbsp;v0.1.6
         </div>
       </aside>
       <main>
@@ -434,14 +432,19 @@ function Preferences({ boot }: { boot: Boot }) {
                 enabled={c.context}
                 set={(context) => edit({ context })}
               />
-              <Switch
-                label="划词后自动弹出"
-                detail="在其他应用中选中文字后显示提问框。关闭后只响应快捷键或托盘操作。"
-                enabled={c.automatic}
-                set={(automatic) => edit({ automatic })}
-              />
               <div className="note">
                 <MousePointer2 />
+                <div>
+                  <b>快捷键只对下一次选取生效</b>
+                  <small>
+                    平时划词或复制不会弹窗。按 {c.askKey}{" "}
+                    后，下一次选取会打开提问浮窗。完成选取或按 Esc
+                    即退出选取模式。
+                  </small>
+                </div>
+              </div>
+              <div className="note">
+                <ShieldCheck />
                 <div>
                   <b>发送前检查截图</b>
                   <small>
@@ -520,9 +523,8 @@ function Panel({ boot }: { boot: Boot }) {
   const compact = !chat && !details;
   const heightRef = useRef(84);
   const [zoom, expand] = useState(false);
-  const active = () => void invoke("activate");
   useEffect(() => {
-    if (!boot.passive) input.current?.focus();
+    input.current?.focus();
   }, []);
   useEffect(() => {
     const area = input.current!;
@@ -548,7 +550,6 @@ function Panel({ boot }: { boot: Boot }) {
     const q = brief ? "这是什么？" : question.trim();
     if (!q || pending) return;
     const id = ++generation.current;
-    active();
     busy(true);
     type("");
     preview(false);
@@ -614,8 +615,6 @@ function Panel({ boot }: { boot: Boot }) {
   return (
     <div
       className={"panel " + (chat ? "chat" : compact ? "compact" : "preview")}
-      onMouseDown={active}
-      onKeyDown={active}
     >
       <header onMouseDown={drag}>
         <img src={logo} />
@@ -851,9 +850,7 @@ invoke<Boot>("boot")
     root.render(
       boot.config ? <Preferences boot={boot} /> : <Panel boot={boot} />,
     );
-    void win.show().then(() => {
-      if (!boot.passive) return win.setFocus();
-    });
+    void win.show().then(() => win.setFocus());
   })
   .catch((e) => {
     root.render(<div className="warning">{String(e)}</div>);

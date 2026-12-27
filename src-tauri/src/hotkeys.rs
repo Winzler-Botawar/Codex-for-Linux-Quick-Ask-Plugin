@@ -1,15 +1,14 @@
 // A failed rebind preserves the previous shortcut, including lock variants.
-use crate::{ask_selection, quick_ask, Config, Desk};
+use crate::{quick_ask, Config};
 use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 use x11rb::{
     connection::Connection,
     protocol::{
-        xfixes::{ConnectionExt as _, SelectionEventMask},
-        xproto::{AtomEnum, ConnectionExt, GrabMode, KeyButMask, Window},
+        xproto::{AtomEnum, ConnectionExt, GrabMode, Window},
         Event,
     },
     rust_connection::RustConnection,
@@ -22,13 +21,6 @@ pub struct Keys {
     root: Window,
     binding: Mutex<Option<Key>>,
     gnome: bool,
-}
-#[derive(Default, Clone)]
-pub struct Active {
-    pub pid: u32,
-    pub class: String,
-    pub primary: bool,
-    pub dragging: bool,
 }
 pub fn parse(s: &str) -> Result<(u16, u32), String> {
     let mut mask = 0;
@@ -59,20 +51,6 @@ impl Keys {
     pub fn new() -> Result<Arc<Self>, String> {
         let (conn, screen) = x11rb::connect(None).map_err(|_| "无法打开 X11 显示器")?;
         let root = conn.setup().roots[screen].root;
-        if conn
-            .xfixes_query_version(5, 0)
-            .ok()
-            .and_then(|r| r.reply().ok())
-            .is_some()
-        {
-            if let Ok(c) = conn.xfixes_select_selection_input(
-                root,
-                AtomEnum::PRIMARY.into(),
-                SelectionEventMask::SET_SELECTION_OWNER,
-            ) {
-                let _ = c.check();
-            }
-        }
         Ok(Arc::new(Self {
             conn,
             root,
@@ -185,7 +163,11 @@ impl Keys {
         }
         pid
     }
-    pub fn active(&self) -> Active {
+    pub fn uses_gnome(&self) -> bool {
+        self.gnome
+    }
+    // Only called for a gesture that created its own fresh PRIMARY owner.
+    pub fn selection_matches(&self, expected_pid: u32, expected_owner: Window) -> bool {
         let num = |w, name: &[u8]| {
             self.property(w, name)
                 .and_then(|v| v.get(0..4)?.try_into().ok())
@@ -202,36 +184,16 @@ impl Keys {
             .unwrap_or(0);
         let mask = !self.conn.setup().resource_id_mask;
         let pid = num(win, b"_NET_WM_PID");
-        let class = self
-            .property(win, b"WM_CLASS")
-            .map(|v| {
-                String::from_utf8_lossy(&v)
-                    .split('\0')
-                    .rfind(|v| !v.is_empty())
-                    .unwrap_or("")
-                    .chars()
-                    .take(70)
-                    .collect()
-            })
-            .unwrap_or_default();
-        let dragging = self
-            .conn
-            .query_pointer(self.root)
-            .ok()
-            .and_then(|r| r.reply().ok())
-            .is_some_and(|r| r.mask.contains(KeyButMask::BUTTON1));
-        // Ignore a stale PRIMARY owned by a different application.
-        let primary = owner != 0
+        owner != 0
+            && owner == expected_owner
             && win != 0
-            && (win & mask == owner & mask || (pid != 0 && num(owner, b"_NET_WM_PID") == pid));
-        Active {
-            pid,
-            class,
-            primary,
-            dragging,
-        }
+            && (expected_pid == 0 || pid == 0 || pid == expected_pid)
+            && (win & mask == owner & mask || (pid != 0 && num(owner, b"_NET_WM_PID") == pid))
     }
     pub fn listen(self: Arc<Self>, app: AppHandle) {
+        if self.gnome {
+            return;
+        }
         std::thread::spawn(move || {
             let mut last = Instant::now() - Duration::from_secs(1);
             let mut pressed = None;
@@ -250,34 +212,6 @@ impl Keys {
                         }
                     }
                     Event::KeyRelease(_) => pressed = None,
-                    Event::XfixesSelectionNotify(e) => {
-                        let desk = app.state::<Desk>();
-                        let n = desk
-                            .epoch
-                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-                            + 1;
-                        if !desk.config.lock().unwrap().automatic {
-                            continue;
-                        }
-                        let a = app.clone();
-                        gtk::glib::idle_add_once(move || crate::close_passive(&a));
-                        if e.owner == 0 {
-                            continue;
-                        }
-                        let a = app.clone();
-                        gtk::glib::timeout_add(Duration::from_millis(180), move || {
-                            let d = a.state::<Desk>();
-                            if d.epoch.load(std::sync::atomic::Ordering::Relaxed) == n
-                                && d.config.lock().unwrap().automatic
-                            {
-                                if d.keys.active().dragging {
-                                    return gtk::glib::ControlFlow::Continue;
-                                }
-                                ask_selection(&a, true);
-                            }
-                            gtk::glib::ControlFlow::Break
-                        });
-                    }
                     _ => (),
                 }
             }

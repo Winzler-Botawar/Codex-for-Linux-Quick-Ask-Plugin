@@ -25,11 +25,6 @@ Terminal=false
 Categories=Utility;
 StartupNotify=false
 StartupWMClass=Quick-ask
-Actions=Ask;
-
-[Desktop Action Ask]
-Name=快速提问
-Exec="$app" --ask
 DESKTOP
 if command -v update-desktop-database >/dev/null; then update-desktop-database "$share/applications" || true; fi
 echo "已安装 $app"
