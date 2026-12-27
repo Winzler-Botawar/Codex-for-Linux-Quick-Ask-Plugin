@@ -47,7 +47,7 @@ struct Desk {
     epoch: AtomicU64,
     next: AtomicU64,
     error: Mutex<String>,
-    menu: Mutex<Option<[MenuItem<tauri::Wry>; 2]>>,
+    ask_item: Mutex<Option<MenuItem<tauri::Wry>>>,
 }
 fn settings(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("settings") {
@@ -211,22 +211,18 @@ fn panel(app: &AppHandle, source: Source, point: (i32, i32), passive: bool) {
         });
     }
 }
-fn trigger(app: &AppHandle, force: bool, passive: bool) {
-    if !force && !passive {
-        let a = app.clone();
-        glib::idle_add_once(move || {
-            if capture::busy() {
-                return;
-            }
-            close_passive(&a);
-            let context = a.state::<Desk>().config.lock().unwrap().context;
-            capture::pick(a, context);
-        });
-        return;
-    }
-    text_or_capture(app, force, passive)
+fn quick_ask(app: &AppHandle) {
+    let app = app.clone();
+    glib::idle_add_once(move || {
+        if capture::busy() {
+            return;
+        }
+        close_passive(&app);
+        let context = app.state::<Desk>().config.lock().unwrap().context;
+        capture::pick(app, context);
+    });
 }
-fn text_or_capture(app: &AppHandle, force: bool, passive: bool) {
+fn ask_selection(app: &AppHandle, passive: bool) {
     let a = app.clone();
     glib::idle_add_once(move || {
         let desk = a.state::<Desk>();
@@ -234,13 +230,13 @@ fn text_or_capture(app: &AppHandle, force: bool, passive: bool) {
             return;
         }
         let active = desk.keys.active();
-        if passive && (active.pid == std::process::id() || !active.primary) {
+        if passive && active.pid == std::process::id() {
             return;
         }
         let context = desk.config.lock().unwrap().context;
-        if force || !active.primary {
+        if !active.primary {
             if !passive {
-                capture::show(a.clone(), active, context)
+                quick_ask(&a)
             }
             return;
         }
@@ -250,10 +246,9 @@ fn text_or_capture(app: &AppHandle, force: bool, passive: bool) {
         let done = std::rc::Rc::new(std::cell::Cell::new(false));
         let fallback = done.clone();
         let backup = a.clone();
-        let from = active.clone();
         glib::timeout_add_local_once(Duration::from_millis(650), move || {
             if !fallback.replace(true) && !passive {
-                capture::show(backup, from, context)
+                quick_ask(&backup)
             }
         });
         gtk::Clipboard::get(&gdk::SELECTION_PRIMARY).request_text(move |_, txt| {
@@ -263,7 +258,7 @@ fn text_or_capture(app: &AppHandle, force: bool, passive: bool) {
             let text: String = txt.unwrap_or("").trim().chars().take(12000).collect();
             if text.is_empty() {
                 if !passive {
-                    capture::show(a, active, context)
+                    quick_ask(&a)
                 }
                 return;
             }
@@ -299,9 +294,8 @@ fn text_or_capture(app: &AppHandle, force: bool, passive: bool) {
     });
 }
 fn refresh(d: &Desk, c: &Config) {
-    if let Some(menu) = d.menu.lock().unwrap().as_ref() {
-        let _ = menu[0].set_text(format!("点选提问    {}", c.ask_key));
-        let _ = menu[1].set_text(format!("截图提问    {}", c.capture_key));
+    if let Some(item) = d.ask_item.lock().unwrap().as_ref() {
+        let _ = item.set_text(format!("快速提问    {}", c.ask_key));
     }
 }
 #[derive(Serialize)]
@@ -451,9 +445,8 @@ async fn ask(
 fn dispatch(app: &AppHandle, msg: &str) {
     match msg {
         "--tray" => (),
-        "--ask" => trigger(app, false, false),
-        "--capture" => trigger(app, true, false),
-        "--text" => text_or_capture(app, false, false),
+        "--ask" | "--capture" => quick_ask(app),
+        "--text" => ask_selection(app, false),
         "--quit" => app.exit(0),
         _ => settings(app),
     }
@@ -491,7 +484,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         epoch: AtomicU64::new(0),
         next: AtomicU64::new(1),
         error: Mutex::new(error),
-        menu: Mutex::new(None),
+        ask_item: Mutex::new(None),
     };
     let app = tauri::Builder::default()
         .manage(desk)
@@ -507,13 +500,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ])
         .setup(move |app| {
             let item = |id: &str, t: &str| MenuItem::with_id(app, id, t, true, None::<&str>);
-            let ask = item("--ask", "点选提问")?;
-            let cap = item("--capture", "截图提问")?;
+            let ask = item("--ask", "快速提问")?;
             let text = item("--text", "使用已选文字")?;
             let settings_item = item("--settings", "模型与设置…")?;
             let quit = item("--quit", "退出 Quick Ask")?;
             let sep = PredefinedMenuItem::separator(app)?;
-            let menu = Menu::with_items(app, &[&ask, &cap, &text, &sep, &settings_item, &quit])?;
+            let menu = Menu::with_items(app, &[&ask, &text, &sep, &settings_item, &quit])?;
             let icon = app.default_window_icon().unwrap().clone();
             TrayIconBuilder::new()
                 .icon(icon)
@@ -528,7 +520,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 })
                 .build(app)?;
             let d = app.state::<Desk>();
-            *d.menu.lock().unwrap() = Some([ask, cap]);
+            *d.ask_item.lock().unwrap() = Some(ask);
             refresh(&d, &d.config.lock().unwrap());
             let handle = app.handle().clone();
             keys.listen(handle.clone());

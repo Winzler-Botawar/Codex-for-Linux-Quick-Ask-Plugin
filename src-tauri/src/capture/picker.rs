@@ -1,6 +1,6 @@
 //! Q uses the desktop's own pointer and text selection. The only visible
 //! window during pointing is the tiny, input-transparent question mark.
-use super::{gdk, glib, probe, submit_crop, Hit, Point, Rect, View, OVERLAY};
+use super::{gdk, glib, probe, submit_crop, Hit, Monitor, Outline, Point, Rect, BUSY};
 use crate::{badge, panel, Desk, Source};
 use gtk::{gdk::prelude::*, prelude::*};
 use std::{
@@ -71,7 +71,9 @@ impl Input {
                 .chunks(map.keysyms_per_keycode as usize)
                 .position(|syms| syms[0] == 0xff1b)
                 .ok_or("缺少 Esc 键")? as u8;
-        for lock in [0u16, 2, 16, 18] {
+        // After entering Quick Ask, Ctrl+drag can start a screenshot over
+        // selectable text. Escape and right click still cancel while held.
+        for lock in [0u16, 2, 16, 18, 4, 6, 20, 22] {
             conn.grab_key(
                 false,
                 root,
@@ -175,7 +177,7 @@ struct Picker {
     scale: i32,
     last: Option<Point>,
     press: Option<Press>,
-    drag: Option<View>,
+    drag: Option<Outline>,
     context: bool,
 }
 impl Picker {
@@ -194,9 +196,13 @@ impl Picker {
                     let epoch = desk.epoch.load(Ordering::Relaxed);
                     let pid = desk.keys.app_at_pointer();
                     let result = inspect(if self.context { pid } else { 0 }, start);
-                    let native = self.input.cursor_is_text();
-                    if native {
-                        self.input.route(true)?
+                    let native = if b.state.contains(KeyButMask::CONTROL) {
+                        Some(false)
+                    } else {
+                        self.input.cursor_is_text().then_some(true)
+                    };
+                    if let Some(route) = native {
+                        self.input.route(route)?
                     }
                     self.press = Some(Press {
                         start,
@@ -205,7 +211,7 @@ impl Picker {
                         at: Instant::now(),
                         result,
                         target: None,
-                        native: native.then_some(true),
+                        native,
                         release: None,
                     });
                 }
@@ -264,28 +270,12 @@ impl Picker {
             if native && !held {
                 p.release = Some((point, Instant::now()));
             } else if !native && held && !p.target.as_ref().is_some_and(|t| t.protected) {
-                // Keep the normal pointer until the user actually drags.
-                // Let the compositor unmap the badge before taking the frame.
                 let drag = Rect::drag(p.start, point);
-                if self.drag.is_none()
-                    && drag.2.max(drag.3) > 5
-                    && p.at.elapsed() >= Duration::from_millis(40)
-                {
-                    let view = View::capture(p.start).ok_or("无法读取当前屏幕")?;
-                    view.frame.state.start.set(Some(view.frame.local(p.start)));
-                    // The existing button grab keeps ownership of this gesture.
-                    view.win.set_accept_focus(false);
-                    view.win.set_focus_on_map(false);
-                    view.win.set_type_hint(gdk::WindowTypeHint::Dnd);
-                    view.win.realize();
-                    view.win
-                        .input_shape_combine_region(Some(&gtk::cairo::Region::create()));
-                    view.win.show_all();
-                    self.drag = Some(view);
+                if self.drag.is_none() && drag.2.max(drag.3) > 5 {
+                    self.drag = Some(Outline::new(p.start).ok_or("无法显示选区")?);
                 }
-                if let Some(view) = &self.drag {
-                    let f = &view.frame;
-                    super::motion(&view.win, &view.tip, &f.state, f.scale, f.local(point));
+                if let Some(outline) = &mut self.drag {
+                    outline.update(p.start, point);
                 }
             }
         }
@@ -313,9 +303,6 @@ impl Picker {
                 return Ok(Some(Selection::Cancel));
             }
         } else if self.drag.is_some() || drag.2.max(drag.3) > 5 {
-            if p.at.elapsed() < Duration::from_millis(40) {
-                return Ok(None);
-            }
             return Ok(Some(if drag.2 >= 5 && drag.3 >= 5 {
                 Selection::Screenshot(p.start, end)
             } else {
@@ -327,6 +314,9 @@ impl Picker {
 }
 
 pub fn pick(app: AppHandle, context: bool) {
+    if super::busy() {
+        return;
+    }
     let input = match Input::open() {
         Ok(input) => input,
         Err(e) => {
@@ -335,7 +325,7 @@ pub fn pick(app: AppHandle, context: bool) {
         }
     };
     let badge = badge::create();
-    OVERLAY.with(|o| o.replace(Some(badge.clone())));
+    BUSY.set(true);
     let scale = gdk::Window::default_root_window().scale_factor().max(1);
     let mut picker = Picker {
         input,
@@ -358,31 +348,32 @@ pub fn pick(app: AppHandle, context: bool) {
         };
         // Suppress the pending automatic popup for this same native drag.
         d.epoch.fetch_add(1, Ordering::Relaxed);
-        OVERLAY.with(|o| o.take());
+        picker.badge.hide();
         picker.badge.close();
-        if let Some(view) = &picker.drag {
-            view.win.hide();
-            view.win.close();
-        }
+        drop(picker.drag.take());
         match done {
             Selection::Screenshot(start, end) => {
-                // A very quick gesture can finish between two timer ticks.
-                let frame = picker
-                    .drag
-                    .take()
-                    .map(|v| v.frame)
-                    .or_else(|| super::Frame::capture(start));
-                if let Some(frame) = frame {
-                    let rect = Rect::drag(frame.local(start), frame.local(end));
-                    frame.submit(&app, rect, String::new(), end, context)
-                } else {
-                    crate::notice(&app, "无法读取当前屏幕");
+                // Unmap all decorations, then give the compositor (or the exposed
+                // X11 clients) a redraw before the single read at mouse-up.
+                if let Some(display) = gdk::Display::default() {
+                    display.sync();
                 }
+                let handle = app.clone();
+                glib::timeout_add_local_once(Duration::from_millis(35), move || {
+                    BUSY.set(false);
+                    if let Some(monitor) = Monitor::at(start) {
+                        monitor.submit(&handle, start, end, context);
+                    } else {
+                        crate::notice(&handle, "无法读取当前屏幕");
+                    }
+                });
+                return glib::ControlFlow::Break;
             }
             Selection::Text(pid, start, end) => selected(&app, pid, start, end, context),
             Selection::Control(hit, point) => control(&app, hit, point),
             Selection::Cancel => (),
         }
+        BUSY.set(false);
         glib::ControlFlow::Break
     });
 }

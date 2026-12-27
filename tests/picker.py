@@ -46,7 +46,12 @@ try:
  # Blank areas must not open the old fixed-size screenshot.
  move(490,330);other('--ask');wait(.45);click(490,330);wait(.85)
  assert not wins() and not badge()
- key(50,133,38);wait(.7);move(100,120);mouse(1);move(320,240);wait(.2);mouse(0);wait(1.4)
+ # A is unbound. The old command-line entry point opens the same picker as Q.
+ normal=cursor()[2:]
+ key(50,133,38);wait(.5)
+ assert not badge() and not wins() and cursor()[2:]==normal
+ other('--capture');wait(.55);assert badge() and not wins()
+ native_drag((320,280),(100,120));mouse(0);wait(1.4)
  assert wins() and wins()[0][:2]==(324,84),wins()
- print('PASS question cursor, click, selection preview, multiline, drag, cancellation and frozen capture')
+ print('PASS native cursor, click, selection preview, multiline, drag, cancellation and --capture alias')
 finally:end(p)

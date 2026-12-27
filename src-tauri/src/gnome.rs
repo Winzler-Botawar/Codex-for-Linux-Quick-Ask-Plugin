@@ -1,21 +1,16 @@
 // Mutter handles Super before a normal X11 client gets a chance to see it.
 // Use GNOME's per-application shortcuts when its media-keys daemon is running.
 // Never replace another app's binding, or change the user's input method.
-use crate::Config;
 use gtk::{
     gio::{self, prelude::*},
     glib::{self, variant::ToVariant},
 };
+use std::path::Path;
 
 const SCHEMA: &str = "org.gnome.settings-daemon.plugins.media-keys";
 const ENTRY: &str = "org.gnome.settings-daemon.plugins.media-keys.custom-keybinding";
 const LIST: &str = "custom-keybindings";
 const BASE: &str = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/";
-const ACTIONS: [(&str, &str, &str); 2] = [
-    ("quick-ask-pick", "Quick Ask · 选取元素", "--ask"),
-    ("quick-ask-capture", "Quick Ask · 截图提问", "--capture"),
-];
-
 fn accelerator(key: &str) -> Result<String, String> {
     let (mask, letter) = super::hotkeys::parse(key)?;
     let mut value = String::new();
@@ -83,77 +78,103 @@ pub fn available() -> bool {
 fn paths(root: &gio::Settings) -> Vec<String> {
     root.strv(LIST).iter().map(|v| v.to_string()).collect()
 }
-fn command(flag: &str) -> Result<String, String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    Ok(format!(
-        "{} {flag}",
-        glib::shell_quote(exe.as_os_str()).to_string_lossy()
-    ))
+fn owned(command: &str, exe: &Path, flag: &str) -> bool {
+    glib::shell_parse_argv(command)
+        .is_ok_and(|args| args.len() == 2 && args[0] == exe.as_os_str() && args[1] == flag)
 }
-pub fn apply(cfg: Option<&Config>) -> Result<(), String> {
+
+// A previous version may have left a shortcut behind after an abnormal
+// exit. Its reserved path alone is not proof that we still own the command.
+fn remove_owned(root: &gio::Settings, path: &str, exe: &Path, flag: &str) -> Result<(), String> {
+    let entry = gio::Settings::with_path(ENTRY, path);
+    if !owned(entry.string("command").as_str(), exe, flag) {
+        return Ok(());
+    }
+    let mut list = paths(root);
+    if list.iter().any(|p| p == path) {
+        list.retain(|p| p != path);
+        root.set_strv(LIST, list.as_slice())
+            .map_err(|e| e.to_string())?;
+    }
+    entry.delay();
+    for key in ["name", "binding", "command"] {
+        entry.reset(key);
+    }
+    entry.apply();
+    gio::Settings::sync();
+    Ok(())
+}
+
+pub fn apply(key: Option<&str>) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let root = gio::Settings::new(SCHEMA);
+    let path = format!("{BASE}quick-ask-pick/");
+    let Some(key) = key else {
+        return remove_owned(&root, &path, &exe, "--ask");
+    };
+    remove_owned(
+        &root,
+        &format!("{BASE}quick-ask-capture/"),
+        &exe,
+        "--capture",
+    )?;
+
+    let binding = accelerator(key)?;
+    let entry = gio::Settings::with_path(ENTRY, &path);
+    let current = entry.string("command");
+    if !current.is_empty() && !owned(current.as_str(), &exe, "--ask") {
+        return Err("快速提问的 GNOME 快捷键条目已被其他程序使用".into());
+    }
     let mut list = paths(&root);
-    let original = list.clone();
-    let mut rows = vec![];
-    let keys = cfg.map(|c| [&c.ask_key, &c.capture_key]);
-    for (i, (id, name, flag)) in ACTIONS.iter().enumerate() {
-        let path = format!("{BASE}{id}/");
-        let entry = gio::Settings::with_path(ENTRY, &path);
-        let cmd = command(flag)?;
-        let owner = entry.string("command");
-        if !owner.is_empty() && owner.as_str() != cmd {
-            if cfg.is_none() {
-                continue;
-            }
-            return Err(format!("{name} 的 GNOME 快捷键条目已被其他程序使用"));
+    for other in &list {
+        if other == &path || !other.starts_with(BASE) || !other.ends_with('/') {
+            continue;
         }
-        if let Some(keys) = keys {
-            let binding = accelerator(keys[i])?;
-            for other in &original {
-                if !other.starts_with(BASE)
-                    || !other.ends_with('/')
-                    || ACTIONS.iter().any(|a| other == &format!("{BASE}{}/", a.0))
-                {
-                    continue;
-                }
-                let current = gio::Settings::with_path(ENTRY, other).string("binding");
-                if same_binding(current.as_str(), &binding) {
-                    return Err(format!("{} 已被另一个 GNOME 快捷键占用", keys[i]));
-                }
-            }
-            if !list.contains(&path) {
-                list.push(path)
-            }
-            rows.push((entry, *name, cmd, binding));
-        } else if owner.as_str() == cmd {
-            list.retain(|p| p != &path);
-            rows.push((entry, *name, cmd, String::new()));
+        let current = gio::Settings::with_path(ENTRY, other).string("binding");
+        if same_binding(current.as_str(), &binding) {
+            return Err(format!("{key} 已被另一个 GNOME 快捷键占用"));
         }
     }
-    for (entry, name, cmd, binding) in rows {
-        entry.delay();
-        if cfg.is_some() {
-            for (key, value) in [
-                ("name", name),
-                ("command", cmd.as_str()),
-                ("binding", binding.as_str()),
-            ] {
-                entry.set_string(key, value).map_err(|e| e.to_string())?;
-            }
-        } else {
-            for key in ["name", "binding", "command"] {
-                entry.reset(key)
-            }
-        }
-        entry.apply();
+    let command = format!(
+        "{} --ask",
+        glib::shell_quote(exe.as_os_str()).to_string_lossy()
+    );
+    entry.delay();
+    for (field, value) in [
+        ("name", "Quick Ask · 快速提问"),
+        ("command", command.as_str()),
+        ("binding", binding.as_str()),
+    ] {
+        entry.set_string(field, value).map_err(|e| e.to_string())?;
     }
-    if original != list {
+    entry.apply();
+    if !list.contains(&path) {
+        list.push(path);
         root.set_strv(LIST, list.as_slice())
             .map_err(|e| e.to_string())?;
     }
     gio::Settings::sync();
     Ok(())
 }
+
+#[test]
+fn ownership_requires_the_same_executable_and_action() {
+    let exe = Path::new("/opt/App Name/quick-ask");
+    assert!(owned(
+        "'/opt/App Name/quick-ask' --capture",
+        exe,
+        "--capture"
+    ));
+    assert!(!owned("'/opt/App Name/quick-ask' --ask", exe, "--capture"));
+    assert!(!owned("/other/quick-ask --capture", exe, "--capture"));
+    assert!(!owned(
+        "'/opt/App Name/quick-ask' --capture extra",
+        exe,
+        "--capture"
+    ));
+    assert!(!owned("", exe, "--capture"));
+}
+
 #[test]
 fn modifiers() {
     assert!(same_binding("<Super><Shift>Q", "<Shift><Super>q"));

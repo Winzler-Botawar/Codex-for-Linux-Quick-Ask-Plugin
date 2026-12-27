@@ -41,56 +41,87 @@ def pixels(pix):
     return b''.join(data[i:i+width] for i in range(0, len(data), stride))
 
 
-def outlined(pix):
+def outlined(pix, top):
     # Check near the midpoint of each side, tolerating inside/outside strokes.
     data, stride, step = pix.get_pixels(), pix.get_rowstride(), pix.get_n_channels()
     def teal(x, y):
         i = y * stride + x * step
         return all(abs(a - b) <= 4 for a, b in zip(data[i:i+3], (13, 179, 143)))
     return [any(teal(x + dx, y + dy) for dx in range(-3, 4) for dy in range(-3, 4))
-            for x, y in [(132, 253), (484, 253), (308, 170), (308, 336)]]
+            for x, y in [(132, 253), (484, 253), (308, top), (308, 336)]]
 
 
-def check_drag(code, full, opt_out=False, cancel=False):
-    # Start on blank space and drag upwards across the fixture button.
-    start, finish = (132, 336), (484, 170)
+def paint_markers(final):
+    # Independent GTK images, one inside the selection and one to its right.
+    colors = [0xBD414BFF, 0x3556C3FF]
+    for marker, color in zip(markers, colors if final else colors[::-1]):
+        pix = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 52, 32)
+        pix.fill(color)
+        marker.set_from_pixbuf(pix)
+    wait(.18)
+
+
+def check_drag(full, force=False, opt_out=False, cancel=False):
+    # Drag up from blank space, or down from inside the selectable entry.
+    top = 145 if force else 170
+    start, finish = ((132, top), (484, 336)) if force else ((132, 336), (484, top))
     move(*start)
-    wait(.3)
+    # Record the desired clean frame, then change it before Q. Only restore
+    # those colors after the pointer stops moving, while the button is down.
+    paint_markers(True)
+    reference = desktop()
+    paint_markers(False)
     before = desktop()
-    key(50, 133, code)
+    key(50, 133, 24)
     wait(.6)
     hover = desktop()
-    assert not any(outlined(hover)) and not wins()
+    assert badge() and not any(outlined(hover, top)) and not wins()
     assert bytes((13, 179, 143)) * 8 not in hover.get_pixels(), 'unexpected hover outline'
-    native_drag(start, finish)
-    edges = outlined(desktop())
-    if cancel:
-        key(9)
-    mouse(0)
-    assert all(edges), (code, edges)
-    wait(1.35)
-    assert not any(outlined(desktop())) and not badge()
+    if force:
+        xt.XTestFakeKeyEvent(display, 37, 1, 0)  # Ctrl, after entering Q.
+        x.XSync(display, 0)
+    try:
+        native_drag(start, finish)
+        held = desktop()
+        assert all(outlined(held, top)) and not wins(), 'missing drag outline'
+        paint_markers(True)
+        updated = desktop()
+        assert all(outlined(updated, top)) and not wins(), 'outline lost on redraw'
+        for area in [(145, 220, 280, 98), (505, 220, 192, 98)]:
+            old, initial, live, target = [pixels(p.new_subpixbuf(*area))
+                                          for p in (before, held, updated, reference)]
+            assert initial == old and live == target and live != initial, ('frozen area', area)
+        if cancel:
+            key(9)
+    finally:
+        mouse(0)
+        if force:
+            xt.XTestFakeKeyEvent(display, 37, 0, 0)
+            x.XSync(display, 0)
+    wait(.5)
+    paint_markers(False)  # Sending later must retain the frame at mouse-up.
+    wait(.75)
+    assert not any(outlined(desktop(), top)) and not badge()
     if cancel:
         assert not wins() and not requests
         return
     assert len(wins()) == 1, wins()
-    _, _, left, top = wins()[0]
+    _, _, left, panel_y = wins()[0]
     assert not requests, 'selection sent a request before submit'
     if opt_out:
-        click(left + 238, top + 62)
-    click(left + 54, top + 17)
+        click(left + 238, panel_y + 62)
+    click(left + 54, panel_y + 17)
     wait(.85)
     assert len(requests) == 1
     images = [decode(item['image_url']['url']) for item in requests.pop()
               if item['type'] == 'image_url']
-    expected = [(352, 166)] + ([(1240, 860)] if full else [])
+    expected = [(352, 336 - top)] + ([(1240, 860)] if full else [])
     sizes = [(p.get_width(), p.get_height()) for p in images]
-    assert sizes == expected, (code, opt_out, sizes)
-    # Compare the exact pixels, including the starting badge and pointer area.
-    reference = before.new_subpixbuf(132, 170, 352, 166)
-    assert pixels(images[0]) == pixels(reference), 'dirty or shifted crop'
+    assert sizes == expected, (force, opt_out, sizes)
+    crop = reference.new_subpixbuf(132, top, 352, 336 - top)
+    assert pixels(images[0]) == pixels(crop), 'stale, dirty or shifted crop'
     if full:
-        assert pixels(images[1]) == pixels(before), 'dirty monitor capture'
+        assert pixels(images[1]) == pixels(reference), 'stale or dirty monitor capture'
     key(9)
     wait(.5)
 
@@ -103,22 +134,27 @@ try:
     settings.set_property('gtk-enable-animations', False)
     window, field = fixture()
     window.set_focus(None)
+    row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, homogeneous=True)
+    markers = [Gtk.Image(), Gtk.Image()]
+    for marker in markers:
+        row.pack_start(marker, True, True, 0)
+    window.get_child().pack_start(row, False, False, 0)
+    row.show_all()
     for enabled in (True, False):
         cfg.write_text(json.dumps({'provider': 'api', 'model': 'Demo', 'context': enabled,
                                    'endpoint': f'http://127.0.0.1:{server.server_port}/v1'}))
         app = launch()
         try:
             wait(1)
-            for code in (24, 38):  # Q and A
-                check_drag(code, enabled)
-                if enabled:
-                    check_drag(code, enabled, cancel=True)
+            for force in (False, True):
+                check_drag(enabled, force=force)
             if enabled:
-                check_drag(24, False, opt_out=True)
+                check_drag(False, opt_out=True)
+                check_drag(True, cancel=True)
         finally:
             end(app)
 finally:
     server.shutdown()
     server.server_close()
     cfg.unlink(missing_ok=True)
-print('PASS live and frozen outlines, clean PNGs in order, global and per-request opt-out')
+print('PASS live Q and Ctrl drags, clean mouse-up PNGs in order, cancellation and opt-outs')

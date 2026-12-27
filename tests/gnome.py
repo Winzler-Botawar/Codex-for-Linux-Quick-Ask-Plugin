@@ -1,17 +1,34 @@
 from smoke import *
+import shlex
+from gi.repository import Gio
 
+schema='org.gnome.settings-daemon.plugins.media-keys'
+prefix='/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/'
 def bindings():
- return subprocess.check_output(['gsettings','get','org.gnome.settings-daemon.plugins.media-keys','custom-keybindings'],text=True)
+ return list(Gio.Settings.new(schema).get_strv('custom-keybindings'))
+def shortcut(path):
+ return Gio.Settings.new_with_path(schema+'.custom-keybinding',path)
 def im():
  return subprocess.check_output(['fcitx5-remote'],text=True).strip()
 assert os.environ['HOME']==str(base/'home')
+assert os.environ['XDG_CONFIG_HOME']==str(base/'config')
 initial=bindings()
+# Simulate an interrupted upgrade inside desktop.sh's private dconf session.
+old=prefix+'quick-ask-capture/'
+shortcut(old).set_string('command',shlex.quote(str(Path(bin).resolve()))+' --capture')
+shortcut(old).set_string('binding','<Shift><Super>a')
+Gio.Settings.new(schema).set_strv('custom-keybindings',initial+[old])
+Gio.Settings.sync()
+assert old in bindings()
 w,f=fixture()
 p=launch()
 try:
  wait(2)
  paths=bindings()
- assert 'quick-ask-pick/' in paths and 'quick-ask-capture/' in paths,paths
+ pick=prefix+'quick-ask-pick/'
+ assert paths==initial+[pick],paths
+ assert shortcut(pick).get_string('binding')=='<Shift><Super>q'
+ assert not shortcut(old).get_string('binding')
  key(9);wait(.5);w.present();wait(.5)
  f.grab_focus();f.select_region(15,17);wait(.6)
  move(194,217);wait(.2);arrow=cursor()[2:]

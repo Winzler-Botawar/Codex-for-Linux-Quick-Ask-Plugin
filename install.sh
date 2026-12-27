@@ -17,7 +17,7 @@ cat > "$launcher" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Name=Quick Ask
-GenericName=选区与截图提问
+GenericName=快速提问
 Comment=对选中文字、界面控件或截图提问
 Exec="$app" --settings
 Icon=quick-ask-desktop
@@ -25,15 +25,11 @@ Terminal=false
 Categories=Utility;
 StartupNotify=false
 StartupWMClass=Quick-ask
-Actions=Ask;Capture;
+Actions=Ask;
 
 [Desktop Action Ask]
-Name=点选提问
+Name=快速提问
 Exec="$app" --ask
-
-[Desktop Action Capture]
-Name=截图提问
-Exec="$app" --capture
 DESKTOP
 if command -v update-desktop-database >/dev/null; then update-desktop-database "$share/applications" || true; fi
 echo "已安装 $app"

@@ -1,6 +1,5 @@
-// A single X connection owns only our two passive grabs. A failed rebind
-// preserves the previous shortcuts, including CapsLock/NumLock variants.
-use crate::{trigger, Config, Desk};
+// A failed rebind preserves the previous shortcut, including lock variants.
+use crate::{ask_selection, quick_ask, Config, Desk};
 use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -21,7 +20,7 @@ const LOCKS: [u16; 4] = [0, 2, 16, 18];
 pub struct Keys {
     conn: RustConnection,
     root: Window,
-    bindings: Mutex<Vec<Key>>,
+    binding: Mutex<Option<Key>>,
     gnome: bool,
 }
 #[derive(Default, Clone)]
@@ -77,7 +76,7 @@ impl Keys {
         Ok(Arc::new(Self {
             conn,
             root,
-            bindings: Mutex::new(vec![]),
+            binding: Mutex::new(None),
             gnome: crate::gnome::available(),
         }))
     }
@@ -98,51 +97,43 @@ impl Keys {
             .ok_or("当前键盘布局中没有此键")?;
         Ok((m, idx as u8 + lo))
     }
-    fn release(&self, list: &[Key]) {
-        for &(m, k) in list {
-            let _ = self.conn.ungrab_key(k, self.root, m.into());
+    fn release(&self, (mask, key): Key, locks: &[u16]) {
+        for &lock in locks {
+            let _ = self.conn.ungrab_key(key, self.root, (mask | lock).into());
         }
         let _ = self.conn.flush();
     }
     pub fn set(&self, c: &Config) -> Result<(), String> {
-        let new = vec![self.resolve(&c.ask_key)?, self.resolve(&c.capture_key)?];
-        if new[0] == new[1] {
-            return Err("两个快捷键不能相同".into());
-        }
         if self.gnome {
-            crate::gnome::apply(Some(c))?;
-            eprintln!("Quick Ask: GNOME shortcuts enabled");
+            return crate::gnome::apply(Some(&c.ask_key));
+        }
+        let (mask, key) = self.resolve(&c.ask_key)?;
+        let mut binding = self.binding.lock().unwrap();
+        if *binding == Some((mask, key)) {
             return Ok(());
         }
-        let mut old = self.bindings.lock().unwrap();
-        let mut added = vec![];
-        for (i, &(m, k)) in new.iter().enumerate().filter(|(_, key)| !old.contains(key)) {
-            for lock in LOCKS {
-                if self
-                    .conn
-                    .grab_key(
-                        false,
-                        self.root,
-                        (m | lock).into(),
-                        k,
-                        GrabMode::ASYNC,
-                        GrabMode::ASYNC,
-                    )
-                    .ok()
-                    .and_then(|v| v.check().ok())
-                    .is_none()
-                {
-                    self.release(&added);
-                    let key = if i == 0 { &c.ask_key } else { &c.capture_key };
-                    return Err(format!("{key} 已被占用，请换一组快捷键"));
-                }
-                added.push((m | lock, k));
+        for (i, lock) in LOCKS.into_iter().enumerate() {
+            if self
+                .conn
+                .grab_key(
+                    false,
+                    self.root,
+                    (mask | lock).into(),
+                    key,
+                    GrabMode::ASYNC,
+                    GrabMode::ASYNC,
+                )
+                .ok()
+                .and_then(|v| v.check().ok())
+                .is_none()
+            {
+                self.release((mask, key), &LOCKS[..i]);
+                return Err(format!("{} 已被占用，请换一组快捷键", c.ask_key));
             }
         }
-        for &(m, k) in old.iter().filter(|key| !new.contains(key)) {
-            self.release(&LOCKS.map(|b| (m | b, k)));
+        if let Some(old) = binding.replace((mask, key)) {
+            self.release(old, &LOCKS);
         }
-        *old = new;
         Ok(())
     }
     pub fn cleanup(&self) {
@@ -248,13 +239,12 @@ impl Keys {
                 match event {
                     Event::KeyPress(e) => {
                         let key = (u16::from(e.state) & (1 | 4 | 8 | 64), e.detail);
-                        let action = self.bindings.lock().unwrap().iter().position(|k| *k == key);
-                        if let Some(i) = action {
+                        if *self.binding.lock().unwrap() == Some(key) {
                             if pressed != Some(e.detail)
                                 && last.elapsed() > Duration::from_millis(330)
                             {
                                 last = Instant::now();
-                                trigger(&app, i == 1, false);
+                                quick_ask(&app);
                             }
                             pressed = Some(e.detail);
                         }
@@ -283,7 +273,7 @@ impl Keys {
                                 if d.keys.active().dragging {
                                     return gtk::glib::ControlFlow::Continue;
                                 }
-                                trigger(&a, false, true);
+                                ask_selection(&a, true);
                             }
                             gtk::glib::ControlFlow::Break
                         });

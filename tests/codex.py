@@ -107,9 +107,10 @@ try:
     assert '你如何确定？' in second and '模拟回答北极点' in second
     key(9)
     wait(.5)
-    key(50, 133, 38)
+    key(50, 133, 24)
     wait(.7)
-    native_drag((90, 110), (410, 240))
+    assert badge() and not wins()
+    native_drag((410, 240), (90, 110))  # Start on blank space, drag up and left.
     mouse(0)
     wait(1.35)
     _, _, left, top = wins()[0]

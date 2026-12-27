@@ -49,7 +49,6 @@ type Config = {
   token: string;
   remember: boolean;
   askKey: string;
-  captureKey: string;
   context: boolean;
   automatic: boolean;
   autostart: boolean;
@@ -251,7 +250,7 @@ function Preferences({ boot }: { boot: Boot }) {
         </div>
         <div className="ver">
           <span className="dot" />
-          Linux&nbsp; · &nbsp;v0.1.4
+          Linux&nbsp; · &nbsp;v0.1.5
         </div>
       </aside>
       <main>
@@ -303,7 +302,7 @@ function Preferences({ boot }: { boot: Boot }) {
                       <b>使用独立的临时会话</b>
                       <small>
                         沿用本机 Codex CLI
-                        的登录和模型配置。截图提问需要支持图片输入的模型。发送前可以在浮窗里预览选区。
+                        的登录和模型配置。如需发送截图，请选用支持图片输入的模型。发送前可以在浮窗里预览选区。
                       </small>
                     </div>
                   </div>
@@ -392,30 +391,29 @@ function Preferences({ boot }: { boot: Boot }) {
               <p>点击组合键即可重新录入。Win 指键盘上的 Super 键。</p>
               <div className="option">
                 <div>
-                  <b>点选提问</b>
-                  <small>出现小问号后，划选文字或单击控件。</small>
+                  <b>快速提问</b>
+                  <small>看到问号后，像平时一样划选文字，或单击控件。</small>
                 </div>
                 <Key value={c.askKey} change={(askKey) => edit({ askKey })} />
               </div>
-              <div className="option">
-                <div>
-                  <b>截图提问</b>
-                  <small>冻结当前屏幕，拖动框选。</small>
-                </div>
-                <Key
-                  value={c.captureKey}
-                  change={(captureKey) => edit({ captureKey })}
-                />
-              </div>
               <button
                 className="reset"
-                onClick={() =>
-                  edit({ askKey: "Shift+Win+Q", captureKey: "Shift+Win+A" })
-                }
+                onClick={() => edit({ askKey: "Shift+Win+Q" })}
               >
                 <RotateCcw />
                 恢复默认快捷键
               </button>
+              <div className="note">
+                <ScanLine />
+                <div>
+                  <b>拖动框选截图</b>
+                  <small>
+                    从非文字区域拖动框选，画面保持实时更新，松开鼠标时截图。
+                    <br />
+                    要从可选文字上开始框选，请在问号出现后按住 Ctrl 再拖动。
+                  </small>
+                </div>
+              </div>
               <div className="note">
                 <Command />
                 <div>
@@ -432,7 +430,7 @@ function Preferences({ boot }: { boot: Boot }) {
               <p>每次由你选择内容，确认提问后才会发送给模型。</p>
               <Switch
                 label="获取附近上下文"
-                detail="尝试读取附近文字、控件信息或本地 Codex 对话。开启后，截图提问还会默认附上当前显示器的整屏截图。"
+                detail="尝试读取附近文字、控件信息或本地 Codex 对话。开启后，框选时还会默认附上当前显示器的整屏截图。"
                 enabled={c.context}
                 set={(context) => edit({ context })}
               />
