@@ -14,3 +14,5 @@ if [[ ! -x node_modules/.bin/vite ]]; then npm ci; fi
 npm run build
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 cargo build --locked --release --manifest-path src-tauri/Cargo.toml
+cargo test --locked --manifest-path server/Cargo.toml
+cargo build --locked --release --manifest-path server/Cargo.toml

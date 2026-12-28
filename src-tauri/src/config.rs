@@ -59,10 +59,10 @@ impl Config {
         if self.provider == "codex" {
             return Ok(());
         }
-        if self.provider != "api" {
+        if !matches!(self.provider.as_str(), "api" | "relay") {
             return Err("未知模型来源".into());
         }
-        if self.model.trim().is_empty() {
+        if self.provider == "api" && self.model.trim().is_empty() {
             return Err("请填写模型名称".into());
         }
         let url = reqwest::Url::parse(self.endpoint.trim()).map_err(|_| "服务地址格式不正确")?;

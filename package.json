@@ -1,11 +1,13 @@
 {
   "name": "quick-ask-desktop",
   "private": true,
-  "version": "0.1.6",
+  "version": "0.1.7",
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "desktop": "npm run build && cargo build --manifest-path src-tauri/Cargo.toml",
-    "test": "cargo test --manifest-path src-tauri/Cargo.toml"
+    "test": "cargo test --manifest-path src-tauri/Cargo.toml",
+    "server": "cd server && cargo run",
+    "server:test": "cargo test --manifest-path server/Cargo.toml"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.9.0",

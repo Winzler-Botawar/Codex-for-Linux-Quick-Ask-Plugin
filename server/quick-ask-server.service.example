@@ -1,0 +1,18 @@
+[Unit]
+Description=Quick Ask local Relay server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Replace /absolute/path/to/quick-ask with the project directory.
+WorkingDirectory=/absolute/path/to/quick-ask/server
+EnvironmentFile=/absolute/path/to/quick-ask/server/.env
+ExecStart=/absolute/path/to/quick-ask/server/target/release/quick-ask-server
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target

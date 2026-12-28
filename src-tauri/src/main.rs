@@ -186,28 +186,37 @@ fn refresh(d: &Desk, c: &Config) {
     }
 }
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Boot {
     config: Option<Config>,
     source: Option<Source>,
     provider: String,
+    provider_kind: String,
     error: String,
+    endpoint: String,
+    model: String,
+    token: String,
 }
 #[tauri::command]
 fn boot(window: Window, desk: tauri::State<'_, Desk>) -> Boot {
     let cfg = desk.config.lock().unwrap().clone();
     let list = desk.sessions.lock().unwrap();
     let s = list.get(window.label());
-    let current = s.map(|s| &s.config).unwrap_or(&cfg);
-    let provider = if current.provider == "codex" {
-        "Codex CLI".into()
-    } else {
-        current.model.clone()
+    let current = s.map(|s| s.config.clone()).unwrap_or_else(|| cfg.clone());
+    let provider = match current.provider.as_str() {
+        "codex" => "Codex CLI".into(),
+        "relay" => "本地 DeepSeek Relay".into(),
+        _ => current.model.clone(),
     };
     Boot {
         config: (window.label() == "settings").then_some(cfg),
         source: s.map(|s| s.source.clone()),
         provider,
+        provider_kind: current.provider.clone(),
         error: desk.error.lock().unwrap().clone(),
+        endpoint: current.endpoint.clone(),
+        model: current.model.clone(),
+        token: current.token.clone(),
     }
 }
 #[tauri::command]

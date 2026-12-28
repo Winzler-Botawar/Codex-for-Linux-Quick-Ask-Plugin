@@ -1,0 +1,831 @@
+openapi: 3.1.0
+info:
+  title: Quick Ask AI Relay API
+  version: 0.1.0
+  description: |
+    Public API for Quick Ask's model relay. Request bodies, selected text, images,
+    and model output are transient. An explicit client cancellation triggers
+    prompt and attachment deletion as soon as cancellation or a terminal
+    provider result is confirmed. The relay retains only account, order,
+    balance, usage, security, and request-state metadata required to operate the
+    service. While the Quick Ask window remains open, transient content and
+    buffered events may remain in memory for at most 24 hours from request
+    creation. Closing the window triggers cancellation and prompt, attachment,
+    and answer deletion as soon as cancellation settles or the request reaches
+    a terminal state. A heartbeat can keep an open window reachable during the
+    lease, but cannot extend the absolute 24-hour limit.
+servers:
+  - url: https://api.example.com
+    description: Production placeholder
+security:
+  - bearerAuth: []
+tags:
+  - name: Authentication
+  - name: Account
+  - name: Models
+  - name: Quick Ask
+  - name: Billing
+  - name: Refunds
+paths:
+  /v1/auth/challenge:
+    post:
+      tags: [Authentication]
+      security: []
+      summary: Send a one-time email or phone code
+      operationId: sendAuthChallenge
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthChallengeRequest'
+      responses:
+        '202':
+          description: Challenge accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthChallengeResponse'
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /v1/auth/register:
+    post:
+      tags: [Authentication]
+      security: []
+      summary: Register with email or phone
+      operationId: register
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Account created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /v1/auth/login:
+    post:
+      tags: [Authentication]
+      security: []
+      summary: Sign in on a device
+      operationId: login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Access and refresh tokens
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '423': { $ref: '#/components/responses/AccountUnavailable' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /v1/auth/refresh:
+    post:
+      tags: [Authentication]
+      security: []
+      summary: Rotate a refresh token
+      operationId: refreshToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: Rotated access and refresh tokens
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v1/auth/logout:
+    post:
+      tags: [Authentication]
+      summary: Revoke the current device session
+      operationId: logout
+      responses:
+        '204': { description: Session revoked }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v1/account:
+    get:
+      tags: [Account]
+      summary: Get account and current device information
+      operationId: getAccount
+      responses:
+        '200':
+          description: Account information
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    delete:
+      tags: [Account]
+      summary: Request account deletion
+      operationId: deleteAccount
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeleteAccountRequest'
+      responses:
+        '202': { description: Account deletion request accepted }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/account/sessions:
+    get:
+      tags: [Account]
+      summary: List signed-in devices
+      operationId: listSessions
+      responses:
+        '200':
+          description: Active sessions
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sessions]
+                properties:
+                  sessions:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DeviceSession'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v1/account/sessions/{sessionId}:
+    delete:
+      tags: [Account]
+      summary: Revoke one device session
+      operationId: revokeSession
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+      responses:
+        '204': { description: Session revoked }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/usage:
+    get:
+      tags: [Billing]
+      summary: Get token usage and billing summary
+      operationId: getUsage
+      parameters:
+        - in: query
+          name: from
+          required: false
+          schema: { type: string, format: date-time }
+        - in: query
+          name: to
+          required: false
+          schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: Usage summary without prompt or response content
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [currency, input_tokens, output_tokens, billed_amount]
+                properties:
+                  currency: { type: string }
+                  input_tokens: { type: integer, minimum: 0 }
+                  output_tokens: { type: integer, minimum: 0 }
+                  image_tokens: { type: integer, minimum: 0 }
+                  billed_amount: { type: integer, minimum: 0 }
+                  requests: { type: integer, minimum: 0 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v1/models:
+    get:
+      tags: [Models]
+      summary: List GPT models enabled for the account
+      operationId: listModels
+      responses:
+        '200':
+          description: Enabled models and current pricing
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [models]
+                properties:
+                  models:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Model'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v1/capabilities:
+    get:
+      tags: [Account]
+      summary: Get server limits and client capabilities
+      operationId: getCapabilities
+      responses:
+        '200':
+          description: Current technical limits
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Capabilities'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v1/balance:
+    get:
+      tags: [Billing]
+      summary: Get available and reserved balance
+      operationId: getBalance
+      responses:
+        '200':
+          description: Wallet balance in the smallest currency unit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Balance'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v1/quick-ask:
+    post:
+      tags: [Quick Ask]
+      summary: Create one transient GPT request
+      operationId: createQuickAsk
+      description: |
+        Creates a queued request and returns before model generation completes.
+        The server reserves an estimated maximum amount at request start and
+        settles against provider-reported usage when the request ends. The
+        request body and attachments are not written to persistent storage.
+        A single image is limited to 20 MiB, its longest edge to 8192 pixels,
+        and the complete JSON request payload to 32 MiB. These are technical
+        safeguards rather than a user quota. The default content and reconnect
+        window is 24 hours from request creation. The client sends a heartbeat
+        every 60 seconds while the window remains open. Closing the window
+        deletes transient content after cancellation settles or the request
+        reaches a terminal state.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuickAskRequest'
+      responses:
+        '202':
+          description: Request queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuickAskAccepted'
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '402': { $ref: '#/components/responses/InsufficientBalance' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '423': { $ref: '#/components/responses/AccountUnavailable' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ModelUnavailable' }
+  /v1/quick-ask/{requestId}:
+    get:
+      tags: [Quick Ask]
+      summary: Get transient request state
+      operationId: getQuickAsk
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: Current request state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuickAskStatus'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Quick Ask]
+      summary: Close a Quick Ask window and purge transient content
+      operationId: closeQuickAskWindow
+      description: |
+        The client calls this endpoint when the Quick Ask window closes. The
+        server cancels queued or running generation, then deletes the prompt,
+        context, images, and answer as soon as cancellation settles or the
+        request reaches a terminal state. The operation is idempotent. Only
+        account, request, usage, and billing metadata may remain.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '202':
+          description: Close and purge accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuickAskStatus'
+        '200':
+          description: Content was already purged or request was already terminal
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuickAskStatus'
+        '204': { description: Request metadata is already unavailable and the operation is idempotently complete }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/quick-ask/{requestId}/heartbeat:
+    post:
+      tags: [Quick Ask]
+      summary: Keep an open Quick Ask window reachable
+      operationId: heartbeatQuickAsk
+      description: |
+        Signals that the client window remains open. The server may refresh
+        the temporary lease until the absolute 24-hour expiry returned when
+        the request was created. Heartbeats must not extend that expiry.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: Current transient lease
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransientLease'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '410': { $ref: '#/components/responses/TransientContentUnavailable' }
+  /v1/quick-ask/{requestId}/events:
+    get:
+      tags: [Quick Ask]
+      summary: Stream request events over SSE
+      operationId: streamQuickAsk
+      description: |
+        Returns `text/event-stream`. After an unexpected connection loss, the
+        client may reconnect for up to 24 hours after request creation by
+        sending `Last-Event-ID`. Events have an
+        increasing `id` and a JSON `data` object. The server replays buffered
+        events and continues the stream. After the client closes the window,
+        the server deletes transient content as soon as cancellation settles or
+        the request reaches a terminal state. A later stream attempt returns
+        `request_content_deleted`. After the 24-hour absolute window it returns
+        `reconnect_window_expired`, and after a restart it may return
+        `result_unavailable`.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - in: header
+          name: Last-Event-ID
+          required: false
+          schema:
+            type: string
+          description: Last event id received by the client.
+      responses:
+        '200':
+          description: Server-sent events
+          content:
+            text/event-stream:
+              schema:
+                type: string
+              examples:
+                delta:
+                  value: |-
+                    id: 12
+                    event: delta
+                    data: {"request_id":"req_123","text":"答案片段"}
+
+                completed:
+                  value: |-
+                    id: 13
+                    event: completed
+                    data: {"request_id":"req_123","status":"completed","usage":{"input_tokens":120,"output_tokens":54}}
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '410': { $ref: '#/components/responses/TransientContentUnavailable' }
+  /v1/quick-ask/{requestId}/cancel:
+    post:
+      tags: [Quick Ask]
+      summary: Cancel a queued or running request
+      operationId: cancelQuickAsk
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '202':
+          description: Cancellation accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuickAskStatus'
+        '200':
+          description: Request was already terminal
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuickAskStatus'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/billing/topups:
+    post:
+      tags: [Billing]
+      summary: Create a prepaid top-up order
+      operationId: createTopUp
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TopUpRequest'
+      responses:
+        '201':
+          description: Pending payment order
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TopUpOrder'
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/billing/topups/{topUpId}:
+    get:
+      tags: [Billing]
+      summary: Get a top-up order
+      operationId: getTopUp
+      parameters:
+        - name: topUpId
+          in: path
+          required: true
+          schema: { type: string, pattern: '^topup_[A-Za-z0-9_-]+$' }
+      responses:
+        '200':
+          description: Top-up order
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TopUpOrder'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/refunds:
+    post:
+      tags: [Refunds]
+      summary: Submit a refund request
+      operationId: createRefund
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefundRequest'
+      responses:
+        '201':
+          description: Refund request submitted for review
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Refund'
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/refunds/{refundId}:
+    get:
+      tags: [Refunds]
+      summary: Get a refund request
+      operationId: getRefund
+      parameters:
+        - name: refundId
+          in: path
+          required: true
+          schema: { type: string, pattern: '^rfnd_[A-Za-z0-9_-]+$' }
+      responses:
+        '200':
+          description: Refund request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Refund'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/webhooks/payments/{provider}:
+    post:
+      tags: [Billing]
+      security: []
+      summary: Receive a signed payment callback
+      operationId: paymentWebhook
+      description: Provider callback. Verify the provider signature and process the provider event id idempotently.
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema: { type: string, enum: [alipay, wechat, stripe, other] }
+        - name: X-Signature
+          in: header
+          required: true
+          schema: { type: string }
+        - name: X-Event-Id
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '204': { description: Callback accepted or already processed }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque access token
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 128
+      description: Reused safely when retrying the same logical request.
+    RequestId:
+      name: requestId
+      in: path
+      required: true
+      schema: { type: string, pattern: '^req_[A-Za-z0-9_-]+$' }
+    SessionId:
+      name: sessionId
+      in: path
+      required: true
+      schema: { type: string, pattern: '^sess_[A-Za-z0-9_-]+$' }
+  responses:
+    InvalidRequest:
+      description: Invalid input
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Unauthorized:
+      description: Missing or invalid authentication
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    AccountUnavailable:
+      description: Account is frozen, pending review, or banned
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    InsufficientBalance:
+      description: Available balance cannot reserve this request
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    PayloadTooLarge:
+      description: Image or request payload exceeds a technical safeguard
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    RateLimited:
+      description: Account, device, or IP is rate limited
+      headers:
+        Retry-After: { schema: { type: integer, minimum: 1 } }
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    ModelUnavailable:
+      description: Enabled GPT model is unavailable
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    ResultUnavailable:
+      description: Transient event buffer expired or was lost after restart
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    TransientContentUnavailable:
+      description: Request content was deleted after window close, expired after 24 hours, or was lost after restart
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Conflict:
+      description: Request conflicts with current account or order state
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NotFound:
+      description: Resource not found or no longer available
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+  schemas:
+    AuthChallengeResponse:
+      type: object
+      required: [challenge_id, expires_in, retry_after]
+      properties:
+        challenge_id: { type: string, pattern: '^chal_[A-Za-z0-9_-]+$' }
+        expires_in: { type: integer, minimum: 60 }
+        retry_after: { type: integer, minimum: 1 }
+    DeleteAccountRequest:
+      type: object
+      required: [code, confirmation]
+      properties:
+        code: { type: string, minLength: 4, maxLength: 12 }
+        confirmation: { type: string, enum: [DELETE] }
+    RegisterRequest:
+      type: object
+      required: [channel, address, code, device]
+      properties:
+        channel: { type: string, enum: [email, phone] }
+        address: { type: string, description: Email address or E.164 phone number }
+        code: { type: string, minLength: 4, maxLength: 12 }
+        device: { $ref: '#/components/schemas/DeviceInfo' }
+    AuthChallengeRequest:
+      type: object
+      required: [channel, address, purpose]
+      properties:
+        channel: { type: string, enum: [email, phone] }
+        address: { type: string, description: Email address or E.164 phone number }
+        purpose: { type: string, enum: [register, login, change_contact] }
+    LoginRequest:
+      type: object
+      required: [channel, address, code, device]
+      properties:
+        channel: { type: string, enum: [email, phone] }
+        address: { type: string }
+        code: { type: string, minLength: 4, maxLength: 12 }
+        device: { $ref: '#/components/schemas/DeviceInfo' }
+    RefreshRequest:
+      type: object
+      required: [refresh_token]
+      properties:
+        refresh_token: { type: string, minLength: 32 }
+    DeviceInfo:
+      type: object
+      required: [name, platform, app_version]
+      properties:
+        name: { type: string, maxLength: 100 }
+        platform: { type: string, enum: [linux, macos, windows, android, ios, web, other] }
+        app_version: { type: string, maxLength: 40 }
+    AuthResponse:
+      type: object
+      required: [access_token, refresh_token, expires_in, account]
+      properties:
+        access_token: { type: string }
+        refresh_token: { type: string }
+        expires_in: { type: integer, minimum: 60 }
+        account: { $ref: '#/components/schemas/Account' }
+    Account:
+      type: object
+      required: [id, status, currency, created_at]
+      properties:
+        id: { type: string, pattern: '^acct_[A-Za-z0-9_-]+$' }
+        status: { $ref: '#/components/schemas/AccountStatus' }
+        currency: { type: string, example: CNY }
+        created_at: { type: string, format: date-time }
+        review_message: { type: string, nullable: true }
+    AccountStatus:
+      type: string
+      enum: [normal, rate_limited, temporarily_frozen, pending_review, permanently_banned, deleted]
+    DeviceSession:
+      type: object
+      required: [id, device, created_at, last_seen_at, current]
+      properties:
+        id: { type: string, pattern: '^sess_[A-Za-z0-9_-]+$' }
+        device: { $ref: '#/components/schemas/DeviceInfo' }
+        created_at: { type: string, format: date-time }
+        last_seen_at: { type: string, format: date-time }
+        current: { type: boolean }
+    Model:
+      type: object
+      required: [id, provider, enabled, input_token_price, output_token_price]
+      properties:
+        id: { type: string, example: gpt-model-id }
+        provider: { type: string, enum: [openai, deepseek] }
+        enabled: { type: boolean }
+        supports_images: { type: boolean }
+        max_input_tokens: { type: integer, minimum: 1 }
+        max_output_tokens: { type: integer, minimum: 1 }
+        input_token_price: { type: integer, minimum: 0, description: Minor currency units per million tokens }
+        output_token_price: { type: integer, minimum: 0, description: Minor currency units per million tokens }
+    Capabilities:
+      type: object
+      required: [image_max_bytes, image_max_dimension, request_max_bytes, max_images, reconnect_window_seconds, content_max_age_seconds, heartbeat_interval_seconds, image_formats]
+      properties:
+        image_max_bytes: { type: integer, minimum: 1, example: 20971520 }
+        image_max_dimension: { type: integer, minimum: 1, example: 8192 }
+        request_max_bytes: { type: integer, minimum: 1, example: 33554432 }
+        max_images: { type: integer, minimum: 1, example: 8 }
+        reconnect_window_seconds: { type: integer, minimum: 1, example: 86400, description: Absolute reconnect window from request creation }
+        content_max_age_seconds: { type: integer, minimum: 1, example: 86400, description: Absolute maximum age of prompt, images, and answer content }
+        heartbeat_interval_seconds: { type: integer, minimum: 1, example: 60, description: Recommended client heartbeat interval while the window is open }
+        image_formats:
+          type: array
+          items: { type: string, enum: [image/png, image/jpeg, image/webp] }
+    Balance:
+      type: object
+      required: [currency, available, reserved, total]
+      properties:
+        currency: { type: string, example: CNY }
+        available: { type: integer, minimum: 0, description: Minor currency units }
+        reserved: { type: integer, minimum: 0, description: Minor currency units }
+        total: { type: integer, minimum: 0, description: Minor currency units }
+    QuickAskRequest:
+      type: object
+      required: [model, question, client_request_id]
+      properties:
+        model: { type: string }
+        question: { type: string, minLength: 1, maxLength: 20000 }
+        selected_text: { type: string, maxLength: 120000 }
+        context_text: { type: string, maxLength: 120000 }
+        images:
+          type: array
+          maxItems: 8
+          items: { $ref: '#/components/schemas/ImageInput' }
+        history:
+          type: array
+          maxItems: 6
+          items: { $ref: '#/components/schemas/HistoryTurn' }
+        max_output_tokens: { type: integer, minimum: 1, maximum: 32768, default: 2048 }
+        client_request_id: { type: string, minLength: 8, maxLength: 128 }
+    ImageInput:
+      type: object
+      required: [mime_type, data]
+      properties:
+        mime_type: { type: string, enum: [image/png, image/jpeg, image/webp] }
+        data: { type: string, contentEncoding: base64, description: Base64 image bytes. One image max 20 MiB and longest edge max 8192px. }
+        detail: { type: string, enum: [low, high, auto], default: auto }
+    HistoryTurn:
+      type: object
+      required: [question, answer]
+      properties:
+        question: { type: string, maxLength: 20000 }
+        answer: { type: string, maxLength: 120000 }
+    QuickAskAccepted:
+      type: object
+      required: [request_id, status, created_at, reconnect_until, reserved_amount]
+      properties:
+        request_id: { type: string, pattern: '^req_[A-Za-z0-9_-]+$' }
+        status: { type: string, enum: [queued, running] }
+        created_at: { type: string, format: date-time }
+        reconnect_until: { type: string, format: date-time }
+        reserved_amount: { type: integer, minimum: 0 }
+    TransientLease:
+      type: object
+      required: [request_id, lease_until, absolute_expires_at]
+      properties:
+        request_id: { type: string, pattern: '^req_[A-Za-z0-9_-]+$' }
+        lease_until: { type: string, format: date-time, description: Current temporary lease boundary }
+        absolute_expires_at: { type: string, format: date-time, description: Fixed 24-hour content expiry that heartbeats cannot extend }
+    QuickAskStatus:
+      type: object
+      required: [request_id, status, content_status]
+      properties:
+        request_id: { type: string, pattern: '^req_[A-Za-z0-9_-]+$' }
+        status: { type: string, enum: [queued, running, completed, failed, cancelled, timeout, provider_rejected] }
+        content_status: { type: string, enum: [available, deleting, deleted, expired, unavailable], description: Transient prompt, image, and answer content state }
+        created_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time, nullable: true }
+        error: { $ref: '#/components/schemas/Error', nullable: true }
+        usage: { $ref: '#/components/schemas/Usage', nullable: true }
+    Usage:
+      type: object
+      required: [input_tokens, output_tokens, billed_amount]
+      properties:
+        input_tokens: { type: integer, minimum: 0 }
+        output_tokens: { type: integer, minimum: 0 }
+        image_tokens: { type: integer, minimum: 0 }
+        billed_amount: { type: integer, minimum: 0 }
+        currency: { type: string, example: CNY }
+    TopUpRequest:
+      type: object
+      required: [amount, currency, payment_provider]
+      properties:
+        amount: { type: integer, minimum: 1, description: Minor currency units }
+        currency: { type: string, example: CNY }
+        payment_provider: { type: string, enum: [alipay, wechat, stripe, other] }
+        return_url: { type: string, format: uri, maxLength: 2048 }
+    TopUpOrder:
+      type: object
+      required: [id, amount, currency, status, created_at]
+      properties:
+        id: { type: string, pattern: '^topup_[A-Za-z0-9_-]+$' }
+        amount: { type: integer, minimum: 1 }
+        currency: { type: string }
+        status: { type: string, enum: [pending, paid, failed, expired, refunded, partially_refunded] }
+        checkout_url: { type: string, format: uri, nullable: true }
+        created_at: { type: string, format: date-time }
+        paid_at: { type: string, format: date-time, nullable: true }
+    RefundRequest:
+      type: object
+      required: [amount, reason, contact_email]
+      properties:
+        amount: { type: integer, minimum: 1, description: Minor currency units }
+        reason: { type: string, maxLength: 2000 }
+        contact_email: { type: string, format: email }
+        proof_reference: { type: string, maxLength: 200 }
+    Refund:
+      type: object
+      required: [id, amount, currency, status, created_at]
+      properties:
+        id: { type: string, pattern: '^rfnd_[A-Za-z0-9_-]+$' }
+        amount: { type: integer, minimum: 1 }
+        currency: { type: string }
+        status: { type: string, enum: [submitted, identity_required, reviewing, approved, processing, completed, rejected, cancelled] }
+        reason: { type: string }
+        reviewer_message: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    Error:
+      type: object
+      required: [code, message, request_id, retryable]
+      properties:
+        code: { type: string, example: insufficient_balance }
+        message: { type: string }
+        request_id: { type: string, nullable: true }
+        retryable: { type: boolean }
+        action: { type: string, enum: [retry, top_up, wait, contact_support, sign_in, verify_identity, choose_model, none] }
+        details: { type: object, additionalProperties: true }

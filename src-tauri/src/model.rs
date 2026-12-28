@@ -133,6 +133,8 @@ pub fn ask(
     };
     if c.provider == "codex" {
         codex(&c, &input, &cancel, &mut send)?
+    } else if c.provider == "relay" {
+        relay(&c, &input, &cancel, &mut send)?
     } else {
         api(&c, &input, &mut send)?
     }
@@ -201,6 +203,129 @@ fn api(
         if let Some(delta) = obj["choices"][0]["delta"]["content"].as_str() {
             send(delta)?
         }
+    }
+    Ok(())
+}
+
+/// Call the local relay service. The relay owns the DeepSeek key and keeps
+/// prompt, images, and streamed answer in its own short-lived memory store.
+fn relay(
+    c: &Config,
+    input: &ModelInput<'_>,
+    cancel: &AtomicBool,
+    send: &mut dyn FnMut(&str) -> Result<(), String>,
+) -> Result<(), String> {
+    let client = reqwest::blocking::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(150))
+        .build()
+        .map_err(|_| "无法初始化本地服务连接")?;
+    let base = c.endpoint.trim().trim_end_matches('/');
+    let create_url = if base.ends_with("/v1/quick-ask") {
+        base.to_owned()
+    } else if base.ends_with("/v1") {
+        format!("{base}/quick-ask")
+    } else {
+        format!("{base}/v1/quick-ask")
+    };
+    let images = input
+        .images
+        .iter()
+        .map(|data| {
+            json!({
+                "mime_type": "image/png",
+                "data": data,
+                "detail": "auto"
+            })
+        })
+        .collect::<Vec<_>>();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    let model = if c.model.trim().is_empty() {
+        "deepseek-flash"
+    } else {
+        c.model.trim()
+    };
+    let payload = json!({
+        "model": model,
+        "question": input.text,
+        "images": images,
+        "max_output_tokens": 2048,
+        "client_request_id": format!("desktop-{}-{now}", std::process::id())
+    });
+    let mut request = client.post(&create_url).json(&payload);
+    if !c.token.trim().is_empty() {
+        request = request.bearer_auth(c.token.trim());
+    }
+    let response = request
+        .send()
+        .map_err(|_| "无法连接本地中转服务，请先启动 server")?;
+    if !response.status().is_success() {
+        return Err(format!("本地服务返回 {}", response.status()));
+    }
+    let accepted: Value = response.json().map_err(|_| "本地服务响应格式无效")?;
+    let request_id = accepted["request_id"]
+        .as_str()
+        .ok_or("本地服务没有返回 request_id")?
+        .to_owned();
+    let events_url = format!("{create_url}/{request_id}/events");
+    let stream_response = client
+        .get(&events_url)
+        .header("Accept", "text/event-stream")
+        .send()
+        .map_err(|_| "无法连接本地服务事件流")?;
+    let mut event_name = String::from("message");
+    let mut event_data = String::new();
+    let mut completed = false;
+    for line in BufReader::new(stream_response).lines() {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        let line = line.map_err(|_| "本地服务事件流中断")?;
+        if line.is_empty() {
+            if !event_data.is_empty() {
+                let value: Value =
+                    serde_json::from_str(&event_data).map_err(|_| "本地服务事件格式无效")?;
+                match event_name.as_str() {
+                    "delta" => {
+                        if let Some(text) = value["text"].as_str() {
+                            send(text)?;
+                        }
+                    }
+                    "failed" => {
+                        return Err(value["error"]["message"]
+                            .as_str()
+                            .unwrap_or("本地模型生成失败")
+                            .to_owned());
+                    }
+                    "completed" => {
+                        completed = true;
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            event_name.clear();
+            event_name.push_str("message");
+            event_data.clear();
+            continue;
+        }
+        if let Some(value) = line.strip_prefix("event:") {
+            event_name = value.trim().to_owned();
+        } else if let Some(value) = line.strip_prefix("data:") {
+            event_data = value.trim().to_owned();
+        }
+    }
+    if cancel.load(Ordering::Relaxed) {
+        let cancel_url = format!("{create_url}/{request_id}/cancel");
+        let _ = client.post(cancel_url).send();
+        return Err("已停止".into());
+    }
+    if !completed {
+        return Err("本地服务事件流未完成".into());
     }
     Ok(())
 }

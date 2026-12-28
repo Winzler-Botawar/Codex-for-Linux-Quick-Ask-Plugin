@@ -5,3 +5,8 @@
 **/__pycache__/
 *.log
 .env*
+!.env.example
+
+# Rust local server build artifacts
+server/target/
+server/.env

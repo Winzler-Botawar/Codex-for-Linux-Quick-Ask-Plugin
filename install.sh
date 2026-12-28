@@ -9,6 +9,12 @@ binary=src-tauri/target/release/quick-ask
 png=src-tauri/icons/icon.png
 if [ -f quick-ask ]; then binary=quick-ask; png=icon.png; fi
 test -x "$binary" || { echo "先构建应用或使用预编译安装包。"; exit 1; }
+if [ "$binary" = "src-tauri/target/release/quick-ask" ] \
+  && [ -f dist/index.html ] \
+  && [ "$binary" -ot dist/index.html ]; then
+  echo "应用二进制早于前端资源，请先成功运行 scripts/build.sh。"
+  exit 1
+fi
 install -d "$(dirname "$app")" "$(dirname "$launcher")" "$(dirname "$icon")"
 install -m 755 "$binary" "$app.new"
 mv -f "$app.new" "$app"

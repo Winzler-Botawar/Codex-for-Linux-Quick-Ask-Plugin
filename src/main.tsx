@@ -9,6 +9,14 @@ import { createRoot } from "react-dom/client";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
+  closeQuickAsk,
+  createQuickAsk,
+  startHeartbeat,
+  streamQuickAsk,
+  cancelQuickAsk,
+  type RelayRequest,
+} from "./local-api";
+import {
   ArrowUp,
   Check,
   CircleHelp,
@@ -42,7 +50,7 @@ import logo from "../src-tauri/icons/quick-ask.svg";
 import "./style.css";
 
 type Config = {
-  provider: "api" | "codex";
+  provider: "api" | "codex" | "relay";
   codexModel: string;
   endpoint: string;
   model: string;
@@ -63,7 +71,11 @@ type Boot = {
   config?: Config;
   source?: Source;
   provider: string;
+  providerKind: "api" | "codex" | "relay";
   error: string;
+  endpoint: string;
+  model: string;
+  token: string;
 };
 type Turn = {
   question: string;
@@ -72,7 +84,12 @@ type Turn = {
   brief: boolean;
 };
 const win = getCurrentWindow();
-const close = () => void win.close();
+let closePanel: (() => Promise<void>) | null = null;
+const close = () => {
+  const pending = closePanel?.();
+  if (pending) void pending.finally(() => void win.close());
+  else void win.close();
+};
 const drag = (e: React.MouseEvent) => {
   if (e.button === 0 && !(e.target as Element).closest("button,input,textarea"))
     void win.startDragging();
@@ -248,7 +265,7 @@ function Preferences({ boot }: { boot: Boot }) {
         </div>
         <div className="ver">
           <span className="dot" />
-          Linux&nbsp; · &nbsp;v0.1.6
+          Linux&nbsp; · &nbsp;v0.1.7
         </div>
       </aside>
       <main>
@@ -257,7 +274,11 @@ function Preferences({ boot }: { boot: Boot }) {
           {xButton}
         </header>
         <section
-          className={tab === 0 && c.provider === "api" ? "page api" : "page"}
+          className={
+            tab === 0 && (c.provider === "api" || c.provider === "relay")
+              ? "page api"
+              : "page"
+          }
         >
           {tab === 0 && (
             <>
@@ -285,6 +306,25 @@ function Preferences({ boot }: { boot: Boot }) {
                   </div>
                   <i />
                 </button>
+                <button
+                  className={c.provider === "relay" ? "chosen" : ""}
+                  onClick={() =>
+                    edit({
+                      provider: "relay",
+                      endpoint: "http://127.0.0.1:8787",
+                      model: "deepseek-flash",
+                      token: "",
+                      remember: false,
+                    })
+                  }
+                >
+                  <Cpu />
+                  <div>
+                    <b>本地 DeepSeek Relay</b>
+                    <small>本机服务端转发</small>
+                  </div>
+                  <i />
+                </button>
               </div>
               {c.provider === "codex" ? (
                 <>
@@ -305,10 +345,77 @@ function Preferences({ boot }: { boot: Boot }) {
                     </div>
                   </div>
                 </>
+              ) : c.provider === "relay" ? (
+                <>
+                  {field(
+                    "Relay 服务地址",
+                    c.endpoint,
+                    "http://127.0.0.1:8787",
+                    (endpoint) => edit({ endpoint }),
+                  )}
+                  {field(
+                    "模型名称",
+                    c.model,
+                    "deepseek-flash",
+                    (model) => edit({ model }),
+                  )}
+                  <label className="field">
+                    <span>Relay 访问令牌（可选）</span>
+                    <div className="control">
+                      <input
+                        type={visible ? "text" : "password"}
+                        autoComplete="off"
+                        value={c.token}
+                        placeholder="本机 Relay 可留空"
+                        onChange={(e) => edit({ token: e.target.value })}
+                      />
+                      <button
+                        type="button"
+                        className="icon"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          reveal(!visible);
+                        }}
+                      >
+                        {visible ? <EyeOff /> : <Eye />}
+                      </button>
+                    </div>
+                  </label>
+                  <label className="checkbox">
+                    <input
+                      type="checkbox"
+                      checked={c.remember}
+                      onChange={(e) => edit({ remember: e.target.checked })}
+                    />
+                    在本机保存 Relay 令牌（仅当前用户可读）
+                  </label>
+                  <div className="note">
+                    <ShieldCheck />
+                    <div>
+                      <b>密钥保存在服务端</b>
+                      <small>
+                        本机 Relay 不需要令牌。连接远程中转站时，此处填写登录后获得的访问令牌。
+                        DeepSeek 密钥始终放在中转站服务端，不会写入桌面客户端配置。
+                      </small>
+                    </div>
+                  </div>
+                </>
               ) : (
                 <>
                   <div className="presets">
                     快速填写
+                    <button
+                      onClick={() =>
+                        edit({
+                          endpoint: "https://api.deepseek.com",
+                          token: "",
+                          model: "deepseek-flash",
+                          remember: false,
+                        })
+                      }
+                    >
+                      DeepSeek
+                    </button>
                     <button
                       onClick={() =>
                         edit({
@@ -523,6 +630,10 @@ function Panel({ boot }: { boot: Boot }) {
   const compact = !chat && !details;
   const heightRef = useRef(84);
   const [zoom, expand] = useState(false);
+  const relayIds = useRef<Set<string>>(new Set());
+  const relayHeartbeats = useRef<Map<string, () => void>>(new Map());
+  const relayControllers = useRef<Map<string, AbortController>>(new Map());
+  const relay = boot.providerKind === "relay";
   useEffect(() => {
     input.current?.focus();
   }, []);
@@ -546,6 +657,28 @@ function Panel({ boot }: { boot: Boot }) {
     if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 130)
       el.scrollTop = el.scrollHeight;
   }, [turns]);
+  useEffect(() => {
+    if (!relay) return;
+    const closeRelay = async () => {
+      const ids = [...relayIds.current];
+      for (const stop of relayHeartbeats.current.values()) stop();
+      relayHeartbeats.current.clear();
+      for (const controller of relayControllers.current.values())
+        controller.abort();
+      relayControllers.current.clear();
+      await Promise.allSettled(
+        ids.map((requestId) =>
+          closeQuickAsk(boot.endpoint, requestId, undefined, boot.token),
+        ),
+      );
+      relayIds.current.clear();
+    };
+    closePanel = closeRelay;
+    return () => {
+      if (closePanel === closeRelay) closePanel = null;
+      void closeRelay();
+    };
+  }, [relay, boot.endpoint, boot.token]);
   const send = async (brief: boolean) => {
     const q = brief ? "这是什么？" : question.trim();
     if (!q || pending) return;
@@ -565,22 +698,85 @@ function Panel({ boot }: { boot: Boot }) {
       if (scroll.current)
         scroll.current.scrollTop = scroll.current.scrollHeight;
     });
-    const events = new Channel<{ delta: string }>();
-    events.onmessage = ({ delta }) => {
-      turn.answer += delta;
-      show();
-    };
     try {
-      await invoke("ask", {
-        request: {
+      if (relay) {
+        const relayRequest: RelayRequest = {
+          model: boot.model || "deepseek-flash",
           question: q,
-          brief,
-          context,
-          screen,
-          history: turns.filter((t) => !t.error && t.answer),
-        },
-        events,
-      });
+          selected_text: s.text || undefined,
+          context_text: context ? s.context || undefined : undefined,
+          images: [
+            ...(s.image
+              ? [{ mime_type: "image/png" as const, data: s.image, detail: "auto" as const }]
+              : []),
+            ...(screen && s.screen
+              ? [{ mime_type: "image/png" as const, data: s.screen, detail: "auto" as const }]
+              : []),
+          ],
+          history: turns
+            .filter((t) => !t.error && t.answer)
+            .map((t) => ({ question: t.question, answer: t.answer })),
+          max_output_tokens: 2048,
+          client_request_id: "desktop-" + Date.now() + "-" + id,
+        };
+        const accepted = await createQuickAsk(boot.endpoint, relayRequest, undefined, boot.token);
+        const requestId = accepted.request_id;
+        relayIds.current.add(requestId);
+        relayHeartbeats.current.set(
+          requestId,
+          startHeartbeat(boot.endpoint, requestId, 60_000, boot.token),
+        );
+        const controller = new AbortController();
+        relayControllers.current.set(requestId, controller);
+        try {
+          for await (const event of streamQuickAsk(
+            boot.endpoint,
+            requestId,
+            null,
+            controller.signal,
+            boot.token,
+          )) {
+            if (event.event === "delta") {
+              const text = event.data.text;
+              if (typeof text === "string") {
+                turn.answer += text;
+                show();
+              }
+            } else if (event.event === "failed") {
+              const error = event.data.error;
+              throw new Error(
+                typeof error === "object" &&
+                  error !== null &&
+                  "message" in error &&
+                  typeof (error as { message?: unknown }).message === "string"
+                  ? (error as { message: string }).message
+                  : "本地模型生成失败",
+              );
+            } else if (event.event === "completed") {
+              break;
+            }
+          }
+        } finally {
+          controller.abort();
+          relayControllers.current.delete(requestId);
+        }
+      } else {
+        const events = new Channel<{ delta: string }>();
+        events.onmessage = ({ delta }) => {
+          turn.answer += delta;
+          show();
+        };
+        await invoke("ask", {
+          request: {
+            question: q,
+            brief,
+            context,
+            screen,
+            history: turns.filter((t) => !t.error && t.answer),
+          },
+          events,
+        });
+      }
     } catch (e) {
       turn.error = String(e);
       show();
@@ -594,6 +790,15 @@ function Panel({ boot }: { boot: Boot }) {
   const halt = () => {
     generation.current++;
     void invoke("stop");
+    if (relay) {
+      for (const [requestId, controller] of relayControllers.current) {
+        controller.abort();
+        relayHeartbeats.current.get(requestId)?.();
+        relayHeartbeats.current.delete(requestId);
+        void cancelQuickAsk(boot.endpoint, requestId, undefined, boot.token);
+      }
+      relayControllers.current.clear();
+    }
     busy(false);
     update((ts) =>
       ts.map((t, i) => (i === ts.length - 1 ? { ...t, error: "已停止" } : t)),
