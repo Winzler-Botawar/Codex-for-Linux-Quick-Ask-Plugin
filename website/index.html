@@ -44,7 +44,7 @@
     <div class="account-grid">
       <div class="account-card" id="authCard">
         <h3 id="authTitle">登录 Relay</h3>
-        <small>登录令牌只保存在当前页面内，关闭页面后需要重新登录。</small>
+        <small>登录令牌只保存在当前页面内，关闭页面后需要重新登录。邮箱确认由服务端 SMTP 配置决定。</small>
         <div class="mode-buttons"><button id="loginMode" class="active" type="button">登录</button><button id="registerMode" type="button">注册</button></div>
         <form id="authForm">
           <label class="field">邮箱<input id="email" type="email" autocomplete="email" required placeholder="you@example.com"></label>
@@ -91,7 +91,7 @@
     $("loginMode").classList.toggle("active", mode === "login");
     $("registerMode").classList.toggle("active", mode === "register");
     $("authTitle").textContent = mode === "login" ? "登录 Relay" : "注册 Relay";
-    $("authSubmit").textContent = mode === "login" ? "登录" : "注册并发送确认邮件";
+    $("authSubmit").textContent = mode === "login" ? "登录" : "注册账户";
     $("password").autocomplete = mode === "login" ? "current-password" : "new-password";
   }
   async function loadManagement() {
