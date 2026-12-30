@@ -300,6 +300,21 @@ input::placeholder,
 textarea::placeholder {
   color: var(--muted);
 }
+.control select {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  outline: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+}
+.control select option {
+  color: #17211e;
+}
+.model-select-control .icon {
+  flex: 0 0 auto;
+}
 .checkbox {
   display: flex;
   align-items: center;
@@ -802,4 +817,97 @@ textarea {
 }
 .api .presets {
   margin-top: 6px;
+}
+.account-switch {
+  display: flex;
+  gap: 8px;
+  margin: 18px 0 2px;
+  border-bottom: 1px solid var(--border);
+}
+.account-switch button {
+  padding: 8px 13px;
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+}
+.account-switch button.chosen {
+  color: var(--fg);
+  border-color: var(--accent);
+}
+.account-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 18px;
+}
+.account-action svg,
+.keys-heading button svg {
+  width: 15px;
+}
+.account-card,
+.keys-heading,
+.key-row,
+.new-key {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid var(--heavy);
+  border-radius: 10px;
+  padding: 13px 14px;
+  margin-top: 14px;
+}
+.account-card small,
+.keys-heading small,
+.key-row small {
+  display: block;
+  color: var(--muted);
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+.account-logout {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+}
+.account-logout svg {
+  width: 15px;
+}
+.keys-heading {
+  border: 0;
+  padding: 18px 0 7px;
+  margin-top: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.keys-heading button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.new-key {
+  background: var(--light);
+  border-color: var(--accent);
+}
+.new-key code {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  color: var(--accent);
+}
+.new-key .icon {
+  flex: none;
+}
+.key-list {
+  display: grid;
+  gap: 7px;
+  margin-top: 9px;
+}
+.key-row {
+  margin-top: 0;
+  padding-block: 10px;
+}
+.key-row .icon {
+  color: var(--error);
 }

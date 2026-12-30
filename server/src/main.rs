@@ -1,5 +1,5 @@
 use axum::{
-    extract::{DefaultBodyLimit, Path, State},
+    extract::{DefaultBodyLimit, Path, Query, State},
     http::{header::HeaderValue, HeaderMap, StatusCode},
     response::{
         sse::{Event, Sse},
@@ -27,11 +27,14 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 use tower_http::{
-    cors::{Any, CorsLayer},
+    cors::{AllowOrigin, Any, CorsLayer},
     trace::TraceLayer,
 };
 use tracing::{error, info};
 use uuid::Uuid;
+
+mod auth;
+use auth::{AuthContext, AuthError, AuthStore, RegistrationResult};
 
 const DEFAULT_TTL_SECONDS: i64 = 86_400;
 const DEFAULT_HEARTBEAT_SECONDS: i64 = 60;
@@ -43,6 +46,8 @@ const MAX_REQUEST_BYTES: usize = 32 * 1024 * 1024;
 struct AppState {
     requests: Arc<RwLock<HashMap<String, Arc<RequestEntry>>>>,
     provider: Arc<DeepSeekProvider>,
+    catalog: Arc<ModelCatalog>,
+    auth: AuthStore,
     ttl: ChronoDuration,
     mock: bool,
 }
@@ -54,12 +59,15 @@ struct RequestEntry {
     inner: tokio::sync::Mutex<RequestData>,
     events: broadcast::Sender<StoredEvent>,
     cancel: CancellationToken,
+    owner_user_id: Option<String>,
 }
 
 struct RequestData {
     status: RequestStatus,
     content_status: ContentStatus,
     model: String,
+    provider: String,
+    upstream_model: String,
     max_output_tokens: u32,
     question: Option<String>,
     selected_text: Option<String>,
@@ -121,6 +129,32 @@ struct QuickAskRequest {
     max_output_tokens: u32,
     #[serde(default, rename = "client_request_id")]
     _client_request_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AuthCredentials {
+    email: String,
+    password: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct RefreshRequest {
+    refresh_token: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct ConfirmQuery {
+    token: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct ApiKeyCreateRequest {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    scopes: Vec<String>,
+    #[serde(default)]
+    expires_at: Option<String>,
 }
 
 fn default_max_output_tokens() -> u32 {
@@ -195,6 +229,87 @@ struct DeepSeekProvider {
     model: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct ModelDefinition {
+    id: String,
+    name: String,
+    provider: String,
+    #[serde(skip_serializing)]
+    upstream_model: String,
+    enabled: bool,
+    supports_images: bool,
+    max_input_tokens: u32,
+    max_output_tokens: u32,
+    input_token_price: u64,
+    output_token_price: u64,
+}
+
+#[derive(Clone)]
+struct ModelCatalog {
+    models: Arc<HashMap<String, ModelDefinition>>,
+    default_model: String,
+    version: String,
+}
+
+impl ModelCatalog {
+    fn from_env(default_model: &str) -> Self {
+        let supports_images = env::var("DEEPSEEK_SUPPORTS_IMAGES")
+            .map(|value| matches!(value.to_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+            .unwrap_or(true);
+        let default_definition = ModelDefinition {
+            id: default_model.to_string(),
+            name: env::var("DEEPSEEK_MODEL_NAME").unwrap_or_else(|_| "DeepSeek".to_string()),
+            provider: "deepseek".to_string(),
+            upstream_model: default_model.to_string(),
+            enabled: true,
+            supports_images,
+            max_input_tokens: 64_000,
+            max_output_tokens: 32_768,
+            input_token_price: 0,
+            output_token_price: 0,
+        };
+        let definitions = env::var("MODEL_CATALOG_JSON")
+            .ok()
+            .and_then(|value| serde_json::from_str::<Vec<ModelDefinition>>(&value).ok())
+            .filter(|models| !models.is_empty())
+            .unwrap_or_else(|| vec![default_definition]);
+        let mut models = HashMap::new();
+        for model in definitions {
+            models.insert(model.id.clone(), model);
+        }
+        let default_model = if models.contains_key(default_model) {
+            default_model.to_string()
+        } else {
+            models
+                .values()
+                .find(|model| model.enabled)
+                .map(|model| model.id.clone())
+                .unwrap_or_else(|| default_model.to_string())
+        };
+        let version = env::var("MODEL_CATALOG_VERSION").unwrap_or_else(|_| Utc::now().to_rfc3339());
+        Self {
+            models: Arc::new(models),
+            default_model,
+            version,
+        }
+    }
+
+    fn resolve(&self, requested: &str) -> Option<ModelDefinition> {
+        let id = if requested.trim().is_empty() {
+            self.default_model.as_str()
+        } else {
+            requested.trim()
+        };
+        self.models.get(id).cloned()
+    }
+
+    fn public_models(&self) -> Vec<ModelDefinition> {
+        let mut models = self.models.values().cloned().collect::<Vec<_>>();
+        models.sort_by(|left, right| left.id.cmp(&right.id));
+        models
+    }
+}
+
 #[derive(Debug)]
 struct ProviderError {
     code: &'static str,
@@ -254,6 +369,22 @@ async fn main() {
     let mock = env::var("DEEPSEEK_MOCK")
         .map(|v| matches!(v.to_lowercase().as_str(), "1" | "true" | "yes" | "on"))
         .unwrap_or(true);
+    let authentication_required = env::var("AUTH_REQUIRED")
+        .map(|v| matches!(v.to_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+        .unwrap_or(false);
+    let auth_db_path = env::var("AUTH_DB_PATH").unwrap_or_else(|_| "quick-ask-auth.db".into());
+    let email_confirmation_required = env::var("EMAIL_CONFIRM_REQUIRED")
+        .map(|value| matches!(value.to_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+        .unwrap_or(false);
+    let mailer = auth::EmailSender::from_env()
+        .unwrap_or_else(|error| panic!("cannot configure SMTP email sender: {error}"));
+    let auth = AuthStore::open(
+        &auth_db_path,
+        authentication_required,
+        email_confirmation_required,
+        mailer,
+    )
+    .unwrap_or_else(|error| panic!("cannot open auth database {auth_db_path}: {error}"));
     let provider = DeepSeekProvider {
         client: Client::new(),
         base_url: env::var("DEEPSEEK_BASE_URL")
@@ -263,24 +394,40 @@ async fn main() {
             .filter(|v| !v.trim().is_empty()),
         model: env::var("DEEPSEEK_MODEL").unwrap_or_else(|_| "deepseek-flash".into()),
     };
+    let catalog = Arc::new(ModelCatalog::from_env(&provider.model));
     let cors = match env::var("CORS_ALLOW_ORIGIN")
         .ok()
         .filter(|origin| !origin.trim().is_empty())
     {
-        Some(origin) => CorsLayer::new()
-            .allow_origin(
-                origin
-                    .parse::<HeaderValue>()
-                    .expect("valid CORS_ALLOW_ORIGIN"),
-            )
-            .allow_methods(Any)
-            .allow_headers(Any),
+        Some(origin) => {
+            let origins = origin
+                .split(',')
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(|value| {
+                    value
+                        .parse::<HeaderValue>()
+                        .expect("valid CORS_ALLOW_ORIGIN")
+                })
+                .collect::<Vec<_>>();
+            let allow_origin = if origins.len() == 1 {
+                AllowOrigin::exact(origins[0].clone())
+            } else {
+                AllowOrigin::list(origins)
+            };
+            CorsLayer::new()
+                .allow_origin(allow_origin)
+                .allow_methods(Any)
+                .allow_headers(Any)
+        }
         None => CorsLayer::permissive(),
     };
 
     let state = AppState {
         requests: Arc::new(RwLock::new(HashMap::new())),
         provider: Arc::new(provider),
+        catalog,
+        auth,
         ttl: ChronoDuration::seconds(ttl_seconds),
         mock,
     };
@@ -288,6 +435,17 @@ async fn main() {
 
     let app = Router::new()
         .route("/healthz", get(healthz))
+        .route("/v1/auth/register", post(register_auth))
+        .route("/v1/auth/login", post(login_auth))
+        .route("/v1/auth/refresh", post(refresh_auth))
+        .route("/v1/auth/confirm", get(confirm_auth))
+        .route("/v1/auth/logout", post(logout_auth))
+        .route("/v1/api-keys", get(list_api_keys).post(create_api_key))
+        .route(
+            "/v1/api-keys/{key_id}",
+            axum::routing::delete(revoke_api_key),
+        )
+        .route("/v1/models", get(list_models))
         .route("/v1/capabilities", get(capabilities))
         .route("/v1/quick-ask", post(create_quick_ask))
         .route(
@@ -316,6 +474,233 @@ async fn healthz() -> Json<Value> {
     Json(json!({"ok": true, "service": "quick-ask-server"}))
 }
 
+fn auth_failure(error: AuthError) -> Response {
+    api_error(
+        error.status,
+        error.code,
+        error.message,
+        false,
+        error.action,
+        None,
+    )
+}
+
+async fn register_auth(
+    State(state): State<AppState>,
+    Json(payload): Json<AuthCredentials>,
+) -> Response {
+    let registration = match state.auth.register(&payload.email, &payload.password) {
+        Ok(registration) => registration,
+        Err(error) => return auth_failure(error),
+    };
+    match registration {
+        RegistrationResult::Immediate(tokens) => {
+            (StatusCode::CREATED, Json(tokens)).into_response()
+        }
+        RegistrationResult::Pending(pending) => {
+            if let Err(error) = state
+                .auth
+                .send_confirmation(&pending.email, &pending.confirmation_token)
+                .await
+            {
+                let _ = state.auth.remove_unverified(&pending.user_id);
+                return auth_failure(error);
+            }
+            (StatusCode::ACCEPTED, Json(pending)).into_response()
+        }
+    }
+}
+
+async fn confirm_auth(
+    State(state): State<AppState>,
+    Query(query): Query<ConfirmQuery>,
+) -> Response {
+    match state.auth.confirm_email(&query.token) {
+        Ok(email) => Json(json!({
+            "ok": true,
+            "email": email,
+            "message": "邮箱已确认，请返回 Quick Ask 登录"
+        }))
+        .into_response(),
+        Err(error) => auth_failure(error),
+    }
+}
+
+async fn login_auth(
+    State(state): State<AppState>,
+    Json(payload): Json<AuthCredentials>,
+) -> Response {
+    match state.auth.login(&payload.email, &payload.password) {
+        Ok(tokens) => (StatusCode::OK, Json(tokens)).into_response(),
+        Err(error) => auth_failure(error),
+    }
+}
+
+async fn refresh_auth(
+    State(state): State<AppState>,
+    Json(payload): Json<RefreshRequest>,
+) -> Response {
+    match state.auth.refresh(&payload.refresh_token) {
+        Ok(tokens) => (StatusCode::OK, Json(tokens)).into_response(),
+        Err(error) => auth_failure(error),
+    }
+}
+
+async fn logout_auth(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let auth = match state.auth.authenticate(&headers) {
+        Ok(Some(auth)) => auth,
+        Ok(None) => return StatusCode::NO_CONTENT.into_response(),
+        Err(error) => return auth_failure(error),
+    };
+    state.auth.logout(&auth);
+    StatusCode::NO_CONTENT.into_response()
+}
+
+async fn create_api_key(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<ApiKeyCreateRequest>,
+) -> Response {
+    let auth = match state.auth.authenticate(&headers) {
+        Ok(Some(auth)) => auth,
+        Ok(None) => {
+            return api_error(
+                StatusCode::UNAUTHORIZED,
+                "authentication_required",
+                "请先登录后申请密钥",
+                false,
+                "login",
+                None,
+            )
+        }
+        Err(error) => return auth_failure(error),
+    };
+    if auth.session_id.is_none() {
+        return api_error(
+            StatusCode::UNAUTHORIZED,
+            "session_required",
+            "请使用账户登录令牌管理 API 密钥",
+            false,
+            "login",
+            None,
+        );
+    }
+    match state.auth.create_api_key(
+        &auth,
+        payload.name.as_deref().unwrap_or("Quick Ask Desktop"),
+        &payload.scopes,
+        payload.expires_at.as_deref(),
+    ) {
+        Ok(created) => (
+            StatusCode::CREATED,
+            Json(json!({"key": created.summary, "secret": created.secret})),
+        )
+            .into_response(),
+        Err(error) => auth_failure(error),
+    }
+}
+
+async fn list_api_keys(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let auth = match state.auth.authenticate(&headers) {
+        Ok(Some(auth)) => auth,
+        Ok(None) => {
+            return api_error(
+                StatusCode::UNAUTHORIZED,
+                "authentication_required",
+                "请先登录后查看密钥",
+                false,
+                "login",
+                None,
+            )
+        }
+        Err(error) => return auth_failure(error),
+    };
+    if auth.session_id.is_none() {
+        return api_error(
+            StatusCode::UNAUTHORIZED,
+            "session_required",
+            "请使用账户登录令牌管理 API 密钥",
+            false,
+            "login",
+            None,
+        );
+    }
+    match state.auth.list_api_keys(&auth) {
+        Ok(keys) => (StatusCode::OK, Json(json!({"keys": keys}))).into_response(),
+        Err(error) => auth_failure(error),
+    }
+}
+
+async fn revoke_api_key(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(key_id): Path<String>,
+) -> Response {
+    let auth = match state.auth.authenticate(&headers) {
+        Ok(Some(auth)) => auth,
+        Ok(None) => {
+            return api_error(
+                StatusCode::UNAUTHORIZED,
+                "authentication_required",
+                "请先登录后撤销密钥",
+                false,
+                "login",
+                None,
+            )
+        }
+        Err(error) => return auth_failure(error),
+    };
+    if auth.session_id.is_none() {
+        return api_error(
+            StatusCode::UNAUTHORIZED,
+            "session_required",
+            "请使用账户登录令牌管理 API 密钥",
+            false,
+            "login",
+            None,
+        );
+    }
+    match state.auth.revoke_api_key(&auth, &key_id) {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => api_error(
+            StatusCode::NOT_FOUND,
+            "api_key_not_found",
+            "密钥不存在或已撤销",
+            false,
+            "none",
+            None,
+        ),
+        Err(error) => auth_failure(error),
+    }
+}
+
+async fn list_models(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let auth = match state.auth.authenticate(&headers) {
+        Ok(auth) => auth,
+        Err(error) => return auth_failure(error),
+    };
+    if let Some(auth) = auth.as_ref() {
+        if !auth.allows_scope("models:read") {
+            return api_error(
+                StatusCode::FORBIDDEN,
+                "insufficient_scope",
+                "当前密钥没有读取模型列表的权限",
+                false,
+                "create_key",
+                None,
+            );
+        }
+    }
+    (
+        StatusCode::OK,
+        Json(json!({
+            "catalog_version": state.catalog.version,
+            "models": state.catalog.public_models(),
+        })),
+    )
+        .into_response()
+}
+
 async fn capabilities(State(state): State<AppState>) -> Json<Value> {
     Json(json!({
         "image_max_bytes": MAX_IMAGE_BYTES,
@@ -334,6 +719,22 @@ async fn create_quick_ask(
     headers: HeaderMap,
     Json(payload): Json<QuickAskRequest>,
 ) -> Response {
+    let auth = match state.auth.authenticate(&headers) {
+        Ok(auth) => auth,
+        Err(error) => return auth_failure(error),
+    };
+    if let Some(auth) = auth.as_ref() {
+        if !auth.allows_scope("quick_ask") {
+            return api_error(
+                StatusCode::FORBIDDEN,
+                "insufficient_scope",
+                "当前密钥没有调用模型的权限",
+                false,
+                "create_key",
+                None,
+            );
+        }
+    }
     if payload.question.trim().is_empty() {
         return api_error(
             StatusCode::BAD_REQUEST,
@@ -341,6 +742,46 @@ async fn create_quick_ask(
             "question 不能为空",
             false,
             "none",
+            None,
+        );
+    }
+    let Some(model) = state.catalog.resolve(&payload.model) else {
+        return api_error(
+            StatusCode::NOT_FOUND,
+            "model_not_found",
+            "所选模型不存在，请刷新模型列表",
+            false,
+            "choose_model",
+            None,
+        );
+    };
+    if !model.enabled {
+        return api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "model_unavailable",
+            "所选模型当前不可用，请选择其他模型",
+            true,
+            "choose_model",
+            None,
+        );
+    }
+    if !payload.images.is_empty() && !model.supports_images {
+        return api_error(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "model_image_unsupported",
+            "所选模型不支持图片输入，请选择支持图片的模型",
+            false,
+            "choose_model",
+            None,
+        );
+    }
+    if payload.max_output_tokens > model.max_output_tokens {
+        return api_error(
+            StatusCode::BAD_REQUEST,
+            "max_output_tokens_exceeded",
+            format!("所选模型最多支持 {} 个输出 token", model.max_output_tokens),
+            false,
+            "choose_model",
             None,
         );
     }
@@ -391,7 +832,9 @@ async fn create_quick_ask(
         inner: tokio::sync::Mutex::new(RequestData {
             status: RequestStatus::Queued,
             content_status: ContentStatus::Available,
-            model: payload.model.clone(),
+            model: model.id.clone(),
+            provider: model.provider.clone(),
+            upstream_model: model.upstream_model.clone(),
             max_output_tokens: payload.max_output_tokens,
             question: Some(payload.question),
             selected_text: payload.selected_text,
@@ -415,6 +858,7 @@ async fn create_quick_ask(
         }),
         events,
         cancel: CancellationToken::new(),
+        owner_user_id: auth.as_ref().map(|value| value.user_id.clone()),
     });
     state
         .requests
@@ -435,12 +879,19 @@ async fn create_quick_ask(
             error!(request_id = %request_id_for_task, "generation failed");
         }
     });
-    let _ = headers;
     (StatusCode::ACCEPTED, Json(accepted)).into_response()
 }
 
-async fn get_quick_ask(State(state): State<AppState>, Path(request_id): Path<String>) -> Response {
-    let Some(entry) = find_request(&state, &request_id).await else {
+async fn get_quick_ask(
+    State(state): State<AppState>,
+    Path(request_id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let auth = match state.auth.authenticate(&headers) {
+        Ok(auth) => auth,
+        Err(error) => return auth_failure(error),
+    };
+    let Some(entry) = find_owned_request(&state, &request_id, auth.as_ref()).await else {
         return api_error(
             StatusCode::NOT_FOUND,
             "request_not_found",
@@ -454,8 +905,16 @@ async fn get_quick_ask(State(state): State<AppState>, Path(request_id): Path<Str
     status_response(&entry, &data)
 }
 
-async fn heartbeat(State(state): State<AppState>, Path(request_id): Path<String>) -> Response {
-    let Some(entry) = find_request(&state, &request_id).await else {
+async fn heartbeat(
+    State(state): State<AppState>,
+    Path(request_id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let auth = match state.auth.authenticate(&headers) {
+        Ok(auth) => auth,
+        Err(error) => return auth_failure(error),
+    };
+    let Some(entry) = find_owned_request(&state, &request_id, auth.as_ref()).await else {
         return api_error(
             StatusCode::NOT_FOUND,
             "request_not_found",
@@ -505,8 +964,13 @@ async fn heartbeat(State(state): State<AppState>, Path(request_id): Path<String>
 async fn cancel_quick_ask(
     State(state): State<AppState>,
     Path(request_id): Path<String>,
+    headers: HeaderMap,
 ) -> Response {
-    let Some(entry) = find_request(&state, &request_id).await else {
+    let auth = match state.auth.authenticate(&headers) {
+        Ok(auth) => auth,
+        Err(error) => return auth_failure(error),
+    };
+    let Some(entry) = find_owned_request(&state, &request_id, auth.as_ref()).await else {
         return api_error(
             StatusCode::NOT_FOUND,
             "request_not_found",
@@ -535,8 +999,13 @@ async fn cancel_quick_ask(
 async fn close_quick_ask(
     State(state): State<AppState>,
     Path(request_id): Path<String>,
+    headers: HeaderMap,
 ) -> Response {
-    let Some(entry) = find_request(&state, &request_id).await else {
+    let auth = match state.auth.authenticate(&headers) {
+        Ok(auth) => auth,
+        Err(error) => return auth_failure(error),
+    };
+    let Some(entry) = find_owned_request(&state, &request_id, auth.as_ref()).await else {
         // DELETE is idempotent after the transient record has been removed.
         return StatusCode::NO_CONTENT.into_response();
     };
@@ -567,7 +1036,11 @@ async fn stream_events(
     Path(request_id): Path<String>,
     headers: HeaderMap,
 ) -> Response {
-    let Some(entry) = find_request(&state, &request_id).await else {
+    let auth = match state.auth.authenticate(&headers) {
+        Ok(auth) => auth,
+        Err(error) => return auth_failure(error),
+    };
+    let Some(entry) = find_owned_request(&state, &request_id, auth.as_ref()).await else {
         return api_error(
             StatusCode::NOT_FOUND,
             "request_not_found",
@@ -669,11 +1142,8 @@ async fn run_generation(state: AppState, entry: Arc<RequestEntry>) -> Result<(),
     let snapshot = {
         let data = entry.inner.lock().await;
         ProviderRequest {
-            model: if data.model.trim().is_empty() {
-                state.provider.model.clone()
-            } else {
-                data.model.clone()
-            },
+            provider: data.provider.clone(),
+            model: data.upstream_model.clone(),
             question: data.question.clone().unwrap_or_default(),
             selected_text: data.selected_text.clone(),
             context_text: data.context_text.clone(),
@@ -682,7 +1152,14 @@ async fn run_generation(state: AppState, entry: Arc<RequestEntry>) -> Result<(),
             max_output_tokens: data.max_output_tokens,
         }
     };
-    let result = if state.mock || state.provider.api_key.is_none() {
+    let result = if snapshot.provider != "deepseek" {
+        Err(ProviderError::new(
+            "provider_unavailable",
+            "该模型供应商尚未启用",
+            true,
+            "choose_model",
+        ))
+    } else if state.mock || state.provider.api_key.is_none() {
         if !state.mock && state.provider.api_key.is_none() {
             Err(ProviderError::new(
                 "provider_auth_failed",
@@ -738,6 +1215,7 @@ async fn run_generation(state: AppState, entry: Arc<RequestEntry>) -> Result<(),
 
 #[derive(Clone)]
 struct ProviderRequest {
+    provider: String,
     model: String,
     question: String,
     selected_text: Option<String>,
@@ -1026,6 +1504,8 @@ async fn purge_entry(entry: &Arc<RequestEntry>, content_status: ContentStatus) {
     entry.cancel.cancel();
     let mut data = entry.inner.lock().await;
     data.model.clear();
+    data.provider.clear();
+    data.upstream_model.clear();
     data.max_output_tokens = 0;
     data.question = None;
     data.selected_text = None;
@@ -1068,6 +1548,19 @@ fn spawn_cleanup(state: AppState) {
 
 async fn find_request(state: &AppState, request_id: &str) -> Option<Arc<RequestEntry>> {
     state.requests.read().await.get(request_id).cloned()
+}
+
+async fn find_owned_request(
+    state: &AppState,
+    request_id: &str,
+    auth: Option<&AuthContext>,
+) -> Option<Arc<RequestEntry>> {
+    let entry = find_request(state, request_id).await?;
+    match (&entry.owner_user_id, auth) {
+        (Some(owner), Some(auth)) if owner == &auth.user_id => Some(entry),
+        (None, None) if !state.auth.required => Some(entry),
+        _ => None,
+    }
 }
 
 fn status_response(entry: &RequestEntry, data: &RequestData) -> Response {
@@ -1116,6 +1609,7 @@ mod tests {
     #[test]
     fn builds_text_and_image_context_for_deepseek() {
         let request = ProviderRequest {
+            provider: "deepseek".into(),
             model: "deepseek-flash".into(),
             question: "问题".into(),
             selected_text: Some("选中文本".into()),

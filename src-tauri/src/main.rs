@@ -196,6 +196,7 @@ struct Boot {
     endpoint: String,
     model: String,
     token: String,
+    refresh_token: String,
 }
 #[tauri::command]
 fn boot(window: Window, desk: tauri::State<'_, Desk>) -> Boot {
@@ -217,6 +218,7 @@ fn boot(window: Window, desk: tauri::State<'_, Desk>) -> Boot {
         endpoint: current.endpoint.clone(),
         model: current.model.clone(),
         token: current.token.clone(),
+        refresh_token: current.refresh_token.clone(),
     }
 }
 #[tauri::command]

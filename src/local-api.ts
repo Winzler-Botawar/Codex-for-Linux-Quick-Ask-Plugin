@@ -54,6 +54,23 @@ export type RelayEvent = {
 /** Optional access token for a hosted Relay. Local Relay calls leave this empty. */
 export type RelayAuth = string | undefined;
 
+export type RelayModel = {
+  id: string;
+  name: string;
+  provider: string;
+  enabled: boolean;
+  supports_images: boolean;
+  max_input_tokens?: number;
+  max_output_tokens?: number;
+  input_token_price?: number;
+  output_token_price?: number;
+};
+
+export type RelayModelsResponse = {
+  catalog_version?: string;
+  models: RelayModel[];
+};
+
 export class RelayApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -109,6 +126,19 @@ async function readError(response: Response): Promise<RelayError | null> {
 
 async function ensureOk(response: Response) {
   if (!response.ok) throw new RelayApiError(response.status, await readError(response));
+}
+
+export async function listModels(
+  baseUrl: string,
+  signal?: AbortSignal,
+  token?: RelayAuth,
+): Promise<RelayModelsResponse> {
+  const response = await fetch(`${base(baseUrl)}/v1/models`, {
+    headers: headers(token),
+    signal,
+  });
+  await ensureOk(response);
+  return (await response.json()) as RelayModelsResponse;
 }
 
 export async function createQuickAsk(

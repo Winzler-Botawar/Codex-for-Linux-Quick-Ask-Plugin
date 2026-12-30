@@ -22,6 +22,7 @@ security:
 tags:
   - name: Authentication
   - name: Account
+  - name: API Keys
   - name: Models
   - name: Quick Ask
   - name: Billing
@@ -31,7 +32,7 @@ paths:
     post:
       tags: [Authentication]
       security: []
-      summary: Send a one-time email or phone code
+      summary: Reserved for a future email or phone verification flow
       operationId: sendAuthChallenge
       requestBody:
         required: true
@@ -53,7 +54,7 @@ paths:
     post:
       tags: [Authentication]
       security: []
-      summary: Register with email or phone
+      summary: Register with email and password
       operationId: register
       requestBody:
         required: true
@@ -68,14 +69,33 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuthResponse'
+        '202':
+          description: Account created and confirmation email queued
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RegistrationPending' }
         '400': { $ref: '#/components/responses/InvalidRequest' }
         '409': { $ref: '#/components/responses/Conflict' }
         '429': { $ref: '#/components/responses/RateLimited' }
+  /v1/auth/confirm:
+    get:
+      tags: [Authentication]
+      security: []
+      summary: Confirm an email address
+      operationId: confirmEmail
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema: { type: string, minLength: 16 }
+      responses:
+        '200': { description: Email confirmed }
+        '410': { $ref: '#/components/responses/TransientContentUnavailable' }
   /v1/auth/login:
     post:
       tags: [Authentication]
       security: []
-      summary: Sign in on a device
+      summary: Sign in with email and password
       operationId: login
       requestBody:
         required: true
@@ -121,6 +141,54 @@ paths:
       responses:
         '204': { description: Session revoked }
         '401': { $ref: '#/components/responses/Unauthorized' }
+  /v1/api-keys:
+    post:
+      tags: [API Keys]
+      summary: Create a personal Relay API key
+      operationId: createApiKey
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ApiKeyCreateRequest' }
+      responses:
+        '201':
+          description: The secret is returned once
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiKeyCreatedResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    get:
+      tags: [API Keys]
+      summary: List personal Relay API keys
+      operationId: listApiKeys
+      responses:
+        '200':
+          description: Key metadata without secrets
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [keys]
+                properties:
+                  keys:
+                    type: array
+                    items: { $ref: '#/components/schemas/ApiKeySummary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /v1/api-keys/{keyId}:
+    delete:
+      tags: [API Keys]
+      summary: Revoke a personal Relay API key
+      operationId: revokeApiKey
+      parameters:
+        - name: keyId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '204': { description: Key revoked }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /v1/account:
     get:
       tags: [Account]
@@ -223,6 +291,7 @@ paths:
                 type: object
                 required: [models]
                 properties:
+                  catalog_version: { type: string, nullable: true }
                   models:
                     type: array
                     items:
@@ -617,12 +686,45 @@ components:
         confirmation: { type: string, enum: [DELETE] }
     RegisterRequest:
       type: object
-      required: [channel, address, code, device]
+      required: [email, password]
       properties:
-        channel: { type: string, enum: [email, phone] }
-        address: { type: string, description: Email address or E.164 phone number }
-        code: { type: string, minLength: 4, maxLength: 12 }
-        device: { $ref: '#/components/schemas/DeviceInfo' }
+        email: { type: string, format: email }
+        password: { type: string, minLength: 8, maxLength: 128 }
+    RegistrationPending:
+      type: object
+      required: [email, expires_in]
+      properties:
+        email: { type: string, format: email }
+        expires_in: { type: integer, example: 86400 }
+    ApiKeyCreateRequest:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80, default: Quick Ask Desktop }
+        scopes:
+          type: array
+          items: { type: string, enum: [quick_ask, models:read] }
+          default: [quick_ask, models:read]
+        expires_at: { type: string, format: date-time, nullable: true }
+    ApiKeySummary:
+      type: object
+      required: [id, name, prefix, created_at, scopes]
+      properties:
+        id: { type: string, pattern: '^key_[A-Za-z0-9_-]+$' }
+        name: { type: string }
+        prefix: { type: string }
+        created_at: { type: string, format: date-time }
+        last_used_at: { type: string, format: date-time, nullable: true }
+        revoked_at: { type: string, format: date-time, nullable: true }
+        scopes:
+          type: array
+          items: { type: string, enum: [quick_ask, models:read] }
+        expires_at: { type: string, format: date-time, nullable: true }
+    ApiKeyCreatedResponse:
+      type: object
+      required: [key, secret]
+      properties:
+        key: { $ref: '#/components/schemas/ApiKeySummary' }
+        secret: { type: string, description: Display once and store securely. }
     AuthChallengeRequest:
       type: object
       required: [channel, address, purpose]
@@ -632,12 +734,10 @@ components:
         purpose: { type: string, enum: [register, login, change_contact] }
     LoginRequest:
       type: object
-      required: [channel, address, code, device]
+      required: [email, password]
       properties:
-        channel: { type: string, enum: [email, phone] }
-        address: { type: string }
-        code: { type: string, minLength: 4, maxLength: 12 }
-        device: { $ref: '#/components/schemas/DeviceInfo' }
+        email: { type: string, format: email }
+        password: { type: string, minLength: 8, maxLength: 128 }
     RefreshRequest:
       type: object
       required: [refresh_token]
@@ -652,12 +752,20 @@ components:
         app_version: { type: string, maxLength: 40 }
     AuthResponse:
       type: object
-      required: [access_token, refresh_token, expires_in, account]
+      required: [access_token, refresh_token, token_type, expires_in, account]
       properties:
         access_token: { type: string }
         refresh_token: { type: string }
+        token_type: { type: string, enum: [Bearer] }
         expires_in: { type: integer, minimum: 60 }
-        account: { $ref: '#/components/schemas/Account' }
+        account: { $ref: '#/components/schemas/AuthAccount' }
+    AuthAccount:
+      type: object
+      required: [id, email, status]
+      properties:
+        id: { type: string, pattern: '^acct_[A-Za-z0-9_-]+$' }
+        email: { type: string, format: email }
+        status: { $ref: '#/components/schemas/AccountStatus' }
     Account:
       type: object
       required: [id, status, currency, created_at]

@@ -13,6 +13,7 @@ pub struct Config {
     pub endpoint: String,
     pub model: String,
     pub token: String,
+    pub refresh_token: String,
     pub remember: bool,
     pub ask_key: String,
     pub context: bool,
@@ -26,6 +27,7 @@ impl Default for Config {
             endpoint: "https://api.openai.com/v1".into(),
             model: String::new(),
             token: String::new(),
+            refresh_token: String::new(),
             remember: false,
             ask_key: "Shift+Win+Q".into(),
             context: true,
@@ -85,6 +87,7 @@ impl Config {
         if !self.remember {
             saved.token.clear()
         }
+        saved.refresh_token.clear();
         let startup = root().join("autostart/quick-ask-desktop.desktop");
         if self.autostart {
             let binary = std::env::current_exe().map_err(|e| e.to_string())?;

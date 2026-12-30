@@ -11,11 +11,24 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   closeQuickAsk,
   createQuickAsk,
+  listModels,
   startHeartbeat,
   streamQuickAsk,
   cancelQuickAsk,
+  RelayApiError,
   type RelayRequest,
+  type RelayModel,
 } from "./local-api";
+import {
+  createApiKey,
+  listApiKeys,
+  login as loginRelay,
+  logout as logoutRelay,
+  refresh as refreshRelay,
+  register as registerRelay,
+  revokeApiKey,
+  type RelayApiKey,
+} from "./auth-api";
 import {
   ArrowUp,
   Check,
@@ -41,6 +54,11 @@ import {
   MessageCircleQuestion,
   ChevronDown,
   CircleAlert,
+  KeyRound,
+  LogIn,
+  LogOut,
+  Copy,
+  Trash2,
 } from "lucide-react";
 import Markdown from "react-markdown";
 import remarkMath from "remark-math";
@@ -55,6 +73,7 @@ type Config = {
   endpoint: string;
   model: string;
   token: string;
+  refreshToken: string;
   remember: boolean;
   askKey: string;
   context: boolean;
@@ -76,6 +95,7 @@ type Boot = {
   endpoint: string;
   model: string;
   token: string;
+  refreshToken: string;
 };
 type Turn = {
   question: string;
@@ -195,6 +215,7 @@ const tabs = [
   ["快捷键", Keyboard],
   ["取景与隐私", ScanLine],
   ["通用", SlidersHorizontal],
+  ["账户", KeyRound],
 ] as const;
 function Preferences({ boot }: { boot: Boot }) {
   const [c, set] = useState(boot.config!);
@@ -204,6 +225,18 @@ function Preferences({ boot }: { boot: Boot }) {
   const [success, done] = useState(false);
   const [visible, reveal] = useState(false);
   const [saving, wait] = useState(false);
+  const [accountEmail, setAccountEmail] = useState("");
+  const [accountPassword, setAccountPassword] = useState("");
+  const [accountBusy, setAccountBusy] = useState(false);
+  const [accountError, setAccountError] = useState("");
+  const [accountMessage, setAccountMessage] = useState("");
+  const [registerMode, setRegisterMode] = useState(false);
+  const [apiKeys, setApiKeys] = useState<RelayApiKey[]>([]);
+  const [newApiKey, setNewApiKey] = useState("");
+  const [keysBusy, setKeysBusy] = useState(false);
+  const [models, setModels] = useState<RelayModel[]>([]);
+  const [modelsBusy, setModelsBusy] = useState(false);
+  const [modelsError, setModelsError] = useState("");
   const edit = (p: Partial<Config>) => {
     set((prev) => ({ ...prev, ...p }));
     fail("");
@@ -223,17 +256,157 @@ function Preferences({ boot }: { boot: Boot }) {
       wait(false);
     }
   };
+  const persistToken = async (token: string, refreshToken = "") => {
+    // Keep access tokens in memory by default. The Rust config writer clears
+    // tokens whenever remember is false, so credentials are not left in the
+    // plain settings.json file after a login.
+    const next = { ...c, token, refreshToken, remember: false };
+    set(next);
+    setSaved(next);
+    await invoke("save", { config: next });
+  };
+  const accountLogin = async () => {
+    if (!accountEmail.trim() || !accountPassword) {
+      setAccountError("请输入邮箱和密码");
+      return;
+    }
+    setAccountBusy(true);
+    setAccountError("");
+    setAccountMessage("");
+    try {
+      if (registerMode) {
+        const pending = await registerRelay(c.endpoint, accountEmail, accountPassword);
+        if ("access_token" in pending) {
+          await persistToken(pending.access_token, pending.refresh_token);
+          setAccountPassword("");
+          setAccountMessage("注册成功，已登录");
+          return;
+        }
+        setAccountPassword("");
+        setAccountMessage(`确认邮件已发送到 ${pending.email}，请点击邮件链接后再登录`);
+        setRegisterMode(false);
+        return;
+      }
+      const result = await loginRelay(c.endpoint, accountEmail, accountPassword);
+      await persistToken(result.access_token, result.refresh_token);
+      setAccountPassword("");
+      setAccountMessage(registerMode ? "注册成功，已登录" : "登录成功");
+      try {
+        const resultKeys = await listApiKeys(c.endpoint, result.access_token);
+        setApiKeys(resultKeys.keys || []);
+      } catch {
+        setApiKeys([]);
+      }
+    } catch (e) {
+      setAccountError(String(e));
+    } finally {
+      setAccountBusy(false);
+    }
+  };
+  const accountLogout = async () => {
+    setAccountBusy(true);
+    setAccountError("");
+    try {
+      if (c.token) await logoutRelay(c.endpoint, c.token);
+    } catch (e) {
+      setAccountError(String(e));
+      setAccountBusy(false);
+      return;
+    }
+    setAccountBusy(false);
+    await persistToken("", "");
+    setApiKeys([]);
+    setNewApiKey("");
+    setAccountMessage("已退出登录");
+  };
+  const loadKeys = async () => {
+    if (!c.token) return;
+    setKeysBusy(true);
+    setAccountError("");
+    try {
+      const result = await listApiKeys(c.endpoint, c.token);
+      setApiKeys(result.keys || []);
+    } catch (e) {
+      setAccountError(String(e));
+    } finally {
+      setKeysBusy(false);
+    }
+  };
+  const loadModels = async () => {
+    if (c.provider !== "relay" || !c.endpoint.trim()) return;
+    setModelsBusy(true);
+    setModelsError("");
+    try {
+      const result = await listModels(c.endpoint, undefined, c.token || undefined);
+      setModels((result.models || []).filter((model) => model.enabled));
+    } catch (e) {
+      setModelsError(String(e));
+    } finally {
+      setModelsBusy(false);
+    }
+  };
+  const issueKey = async () => {
+    if (!c.token) return;
+    setKeysBusy(true);
+    setAccountError("");
+    try {
+      const result = await createApiKey(c.endpoint, c.token, "Quick Ask Desktop");
+      const response = result as unknown as {
+        secret?: unknown;
+        key?: unknown;
+      } & RelayApiKey;
+      const secret =
+        typeof response.secret === "string"
+          ? response.secret
+          : typeof response.key === "string"
+            ? response.key
+            : "";
+      const summary =
+        typeof response.key === "object" && response.key !== null
+          ? (response.key as RelayApiKey)
+          : response;
+      if (secret) setNewApiKey(secret);
+      setApiKeys((prev) => [summary, ...prev]);
+      setAccountMessage("密钥已生成，只会在这里显示一次");
+    } catch (e) {
+      setAccountError(String(e));
+    } finally {
+      setKeysBusy(false);
+    }
+  };
+  const removeKey = async (id: string) => {
+    if (!c.token) return;
+    setKeysBusy(true);
+    setAccountError("");
+    try {
+      await revokeApiKey(c.endpoint, c.token, id);
+      setApiKeys((prev) => prev.filter((item) => item.id !== id));
+      setAccountMessage("密钥已撤销");
+    } catch (e) {
+      setAccountError(String(e));
+    } finally {
+      setKeysBusy(false);
+    }
+  };
+  useEffect(() => {
+    if (tab === 4 && c.token) void loadKeys();
+  }, [tab, c.token, c.endpoint]);
+  useEffect(() => {
+    if (tab === 0 && c.provider === "relay") void loadModels();
+  }, [tab, c.provider, c.endpoint, c.token]);
   const field = (
     label: string,
     v: string,
     placeholder: string,
     fn: (s: string) => void,
     extra?: ReactNode,
+    inputType = "text",
   ) => (
     <label className="field">
       <span>{label}</span>
       <div className="control">
         <input
+          type={inputType}
           spellCheck={false}
           autoComplete="off"
           value={v}
@@ -311,10 +484,11 @@ function Preferences({ boot }: { boot: Boot }) {
                   onClick={() =>
                     edit({
                       provider: "relay",
-                      endpoint: "http://127.0.0.1:8787",
-                      model: "deepseek-flash",
-                      token: "",
-                      remember: false,
+                      endpoint:
+                        c.endpoint && !c.endpoint.includes("api.deepseek.com")
+                          ? c.endpoint
+                          : "http://127.0.0.1:8787",
+                      model: c.model || "deepseek-flash",
                     })
                   }
                 >
@@ -353,12 +527,49 @@ function Preferences({ boot }: { boot: Boot }) {
                     "http://127.0.0.1:8787",
                     (endpoint) => edit({ endpoint }),
                   )}
-                  {field(
-                    "模型名称",
-                    c.model,
-                    "deepseek-flash",
-                    (model) => edit({ model }),
-                  )}
+                  <label className="field">
+                    <span>模型</span>
+                    <div className="control model-select-control">
+                      {models.length &&
+                      (!c.model || models.some((model) => model.id === c.model)) ? (
+                        <select
+                          value={c.model || models[0].id}
+                          onChange={(e) => edit({ model: e.target.value })}
+                        >
+                          {models.map((model) => (
+                            <option key={model.id} value={model.id}>
+                              {model.name} · {model.id}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          value={c.model}
+                          spellCheck={false}
+                          placeholder={modelsBusy ? "正在同步模型…" : "deepseek-flash"}
+                          onChange={(e) => edit({ model: e.target.value })}
+                        />
+                      )}
+                      <button
+                        type="button"
+                        className="icon"
+                        title="刷新模型列表"
+                        disabled={modelsBusy}
+                        onClick={() => void loadModels()}
+                      >
+                        <RotateCcw />
+                      </button>
+                    </div>
+                    <small>
+                      {modelsError
+                        ? modelsError
+                        : modelsBusy
+                          ? "正在从 Relay 同步可用模型"
+                          : models.length
+                            ? "模型列表来自服务器，发送前服务器会再次确认可用性"
+                            : "输入模型 ID 后保存，或先启动 Relay 再刷新列表"}
+                    </small>
+                  </label>
                   <label className="field">
                     <span>Relay 访问令牌（可选）</span>
                     <div className="control">
@@ -583,6 +794,141 @@ function Preferences({ boot }: { boot: Boot }) {
               </div>
             </>
           )}
+          {tab === 4 && (
+            <>
+              <p>登录远程中转站后，桌面客户端会使用账户令牌调用服务。</p>
+              {c.provider !== "relay" && (
+                <div className="warning" role="status">
+                  请先在“模型来源”中选择 Relay，再进行账户登录。
+                </div>
+              )}
+              {!c.token ? (
+                <>
+                  <div className="account-switch">
+                    <button
+                      className={!registerMode ? "chosen" : ""}
+                      onClick={() => setRegisterMode(false)}
+                    >
+                      登录
+                    </button>
+                    <button
+                      className={registerMode ? "chosen" : ""}
+                      onClick={() => setRegisterMode(true)}
+                    >
+                      注册
+                    </button>
+                  </div>
+                  {field(
+                    "邮箱",
+                    accountEmail,
+                    "you@example.com",
+                    setAccountEmail,
+                  )}
+                  {field(
+                    "密码",
+                    accountPassword,
+                    "至少 8 个字符",
+                    setAccountPassword,
+                    undefined,
+                    "password",
+                  )}
+                  <button
+                    className="save account-action"
+                    disabled={accountBusy || c.provider !== "relay"}
+                    onClick={() => void accountLogin()}
+                  >
+                    {accountBusy ? "处理中…" : registerMode ? "注册并登录" : "登录"}
+                    {registerMode ? <LogIn /> : <LogIn />}
+                  </button>
+                  <div className="note">
+                    <ShieldCheck />
+                    <div>
+                      <b>远程 Relay 需要账户</b>
+                      <small>
+                        账户令牌只用于当前 Relay 地址。DeepSeek 密钥保留在服务端，桌面客户端不会接触它。
+                      </small>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="account-card">
+                    <div>
+                      <b>已登录远程 Relay</b>
+                      <small>{c.endpoint}</small>
+                    </div>
+                    <button
+                      className="reset account-logout"
+                      disabled={accountBusy}
+                      onClick={() => void accountLogout()}
+                    >
+                      <LogOut />
+                      退出登录
+                    </button>
+                  </div>
+                  <div className="keys-heading">
+                    <div>
+                      <b>API 密钥</b>
+                      <small>给脚本或其他客户端使用。密钥只在生成时完整显示一次。</small>
+                    </div>
+                    <button
+                      className="save"
+                      disabled={keysBusy}
+                      onClick={() => void issueKey()}
+                    >
+                      <KeyRound />
+                      申请密钥
+                    </button>
+                  </div>
+                  {newApiKey && (
+                    <div className="new-key">
+                      <code>{newApiKey}</code>
+                      <button
+                        className="icon"
+                        title="复制密钥"
+                        onClick={() => void navigator.clipboard?.writeText(newApiKey)}
+                      >
+                        <Copy />
+                      </button>
+                    </div>
+                  )}
+                  <div className="key-list">
+                    {apiKeys.length ? (
+                      apiKeys.map((item) => (
+                        <div className="key-row" key={item.id}>
+                          <div>
+                            <b>{item.name || "未命名密钥"}</b>
+                            <small>
+                              {item.prefix || item.id}
+                              {item.scopes?.length ? ` · ${item.scopes.join(", ")}` : ""}
+                              {item.expires_at
+                                ? ` · 到期 ${new Date(item.expires_at).toLocaleDateString()}`
+                                : ""}
+                            </small>
+                          </div>
+                          <button
+                            className="icon"
+                            title="撤销密钥"
+                            disabled={keysBusy}
+                            onClick={() => void removeKey(item.id)}
+                          >
+                            <Trash2 />
+                          </button>
+                        </div>
+                      ))
+                    ) : (
+                      <small>{keysBusy ? "正在读取…" : "还没有 API 密钥"}</small>
+                    )}
+                  </div>
+                </>
+              )}
+              {(accountError || accountMessage) && (
+                <div className={accountError ? "warning" : "good"} role="status">
+                  {accountError || accountMessage}
+                </div>
+              )}
+            </>
+          )}
         </section>
         <footer>
           {error ? (
@@ -633,7 +979,33 @@ function Panel({ boot }: { boot: Boot }) {
   const relayIds = useRef<Set<string>>(new Set());
   const relayHeartbeats = useRef<Map<string, () => void>>(new Map());
   const relayControllers = useRef<Map<string, AbortController>>(new Map());
+  const relayToken = useRef(boot.token);
+  const relayRefreshToken = useRef(boot.refreshToken);
   const relay = boot.providerKind === "relay";
+  const refreshAccessToken = async () => {
+    const refreshToken = relayRefreshToken.current.trim();
+    if (!refreshToken) return relayToken.current;
+    const session = await refreshRelay(boot.endpoint, refreshToken);
+    relayToken.current = session.access_token;
+    relayRefreshToken.current = session.refresh_token;
+    return relayToken.current;
+  };
+  const createRelayRequest = async (request: RelayRequest) => {
+    try {
+      return await createQuickAsk(boot.endpoint, request, undefined, relayToken.current);
+    } catch (error) {
+      if (
+        error instanceof RelayApiError &&
+        error.status === 401 &&
+        (error.code === "token_expired" || error.code === "invalid_token") &&
+        relayRefreshToken.current
+      ) {
+        const token = await refreshAccessToken();
+        return createQuickAsk(boot.endpoint, request, undefined, token);
+      }
+      throw error;
+    }
+  };
   useEffect(() => {
     input.current?.focus();
   }, []);
@@ -668,7 +1040,7 @@ function Panel({ boot }: { boot: Boot }) {
       relayControllers.current.clear();
       await Promise.allSettled(
         ids.map((requestId) =>
-          closeQuickAsk(boot.endpoint, requestId, undefined, boot.token),
+          closeQuickAsk(boot.endpoint, requestId, undefined, relayToken.current),
         ),
       );
       relayIds.current.clear();
@@ -678,7 +1050,7 @@ function Panel({ boot }: { boot: Boot }) {
       if (closePanel === closeRelay) closePanel = null;
       void closeRelay();
     };
-  }, [relay, boot.endpoint, boot.token]);
+  }, [relay, boot.endpoint]);
   const send = async (brief: boolean) => {
     const q = brief ? "这是什么？" : question.trim();
     if (!q || pending) return;
@@ -701,7 +1073,7 @@ function Panel({ boot }: { boot: Boot }) {
     try {
       if (relay) {
         const relayRequest: RelayRequest = {
-          model: boot.model || "deepseek-flash",
+          model: boot.model,
           question: q,
           selected_text: s.text || undefined,
           context_text: context ? s.context || undefined : undefined,
@@ -719,12 +1091,12 @@ function Panel({ boot }: { boot: Boot }) {
           max_output_tokens: 2048,
           client_request_id: "desktop-" + Date.now() + "-" + id,
         };
-        const accepted = await createQuickAsk(boot.endpoint, relayRequest, undefined, boot.token);
+        const accepted = await createRelayRequest(relayRequest);
         const requestId = accepted.request_id;
         relayIds.current.add(requestId);
         relayHeartbeats.current.set(
           requestId,
-          startHeartbeat(boot.endpoint, requestId, 60_000, boot.token),
+          startHeartbeat(boot.endpoint, requestId, 60_000, relayToken.current),
         );
         const controller = new AbortController();
         relayControllers.current.set(requestId, controller);
@@ -734,7 +1106,7 @@ function Panel({ boot }: { boot: Boot }) {
             requestId,
             null,
             controller.signal,
-            boot.token,
+            relayToken.current,
           )) {
             if (event.event === "delta") {
               const text = event.data.text;
@@ -795,7 +1167,7 @@ function Panel({ boot }: { boot: Boot }) {
         controller.abort();
         relayHeartbeats.current.get(requestId)?.();
         relayHeartbeats.current.delete(requestId);
-        void cancelQuickAsk(boot.endpoint, requestId, undefined, boot.token);
+        void cancelQuickAsk(boot.endpoint, requestId, undefined, relayToken.current);
       }
       relayControllers.current.clear();
     }

@@ -60,6 +60,19 @@
 | `account_deleted` | 403 | 否 | 联系客服处理账户事项 |
 | `account_verification_required` | 403 | 否 | 完成本人验证 |
 | `permission_denied` | 403 | 否 | 检查当前账户权限 |
+| `invalid_credentials` | 401 | 否 | 检查邮箱和密码 |
+| `account_exists` | 409 | 否 | 直接登录已有账户 |
+| `session_required` | 401 | 否 | 使用账户登录令牌管理密钥 |
+| `api_key_not_found` | 404 | 否 | 刷新密钥列表 |
+| `api_key_expired` | 401 | 否 | 创建新的 Relay 密钥 |
+| `invalid_scope` | 400 | 否 | 使用支持的密钥权限 |
+| `insufficient_scope` | 403 | 否 | 使用具有对应权限的密钥 |
+| `auth_unavailable` | 503 | 是 | 稍后重试 |
+| `email_verification_required` | 403 | 否 | 先确认邮箱 |
+| `invalid_confirmation_token` | 400 | 否 | 请求新的确认邮件 |
+| `confirmation_token_expired` | 410 | 否 | 请求新的确认邮件 |
+| `email_delivery_unavailable` | 503 | 是 | 稍后重试 |
+| `email_delivery_failed` | 503 | 是 | 稍后重试 |
 
 ## 余额、支付和退款
 
@@ -111,7 +124,10 @@
 | 错误码 | HTTP | 可重试 | 客户端动作 |
 | --- | --- | --- | --- |
 | `model_unavailable` | 503 | 是 | 选择其他可用 GPT 模型 |
+| `model_not_found` | 404 | 否 | 刷新模型列表后重新选择 |
 | `model_not_allowed` | 403 | 否 | 选择服务端允许的模型 |
+| `model_image_unsupported` | 415 | 否 | 选择支持图片的模型 |
+| `max_output_tokens_exceeded` | 400 | 否 | 降低输出长度或选择其他模型 |
 | `provider_auth_failed` | 502 | 否 | 联系服务支持 |
 | `provider_rate_limited` | 429 | 是 | 按 `Retry-After` 重试 |
 | `provider_rejected` | 502 | 否 | 显示供应商拒绝原因摘要 |
