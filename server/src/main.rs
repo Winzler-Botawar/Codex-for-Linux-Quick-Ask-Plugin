@@ -1251,9 +1251,8 @@ async fn revoke_api_key(
     }
 }
 
-// The public selector only exposes enabled model capabilities, never routing or pricing.
-async fn public_catalog(State(state): State<AppState>) -> Json<Value> {
-    let models: Vec<_> = state
+fn legacy_catalog_models(state: &AppState) -> Vec<Value> {
+    state
         .catalog
         .public_models()
         .into_iter()
@@ -1265,8 +1264,23 @@ async fn public_catalog(State(state): State<AppState>) -> Json<Value> {
                 "max_input_tokens":m.max_input_tokens, "max_output_tokens":m.max_output_tokens
             })
         })
-        .collect();
-    Json(json!({"models": models}))
+        .collect()
+}
+
+// The legacy paths remain available for desktop clients. New API is the
+// source of truth whenever it is configured and healthy.
+async fn public_catalog(State(state): State<AppState>) -> Response {
+    let models = match state.new_api.as_ref() {
+        Some(client) => match client.model_catalog().await {
+            Ok(models) => models,
+            Err(error) => {
+                tracing::warn!(%error, "failed to read New API model catalog, using local fallback");
+                legacy_catalog_models(&state)
+            }
+        },
+        None => legacy_catalog_models(&state),
+    };
+    Json(json!({"models": models})).into_response()
 }
 
 async fn list_models(State(state): State<AppState>, headers: HeaderMap) -> Response {
@@ -1286,11 +1300,21 @@ async fn list_models(State(state): State<AppState>, headers: HeaderMap) -> Respo
             );
         }
     }
+    let models = match state.new_api.as_ref() {
+        Some(client) => match client.model_catalog().await {
+            Ok(models) => models,
+            Err(error) => {
+                tracing::warn!(%error, "failed to read New API model catalog, using local fallback");
+                legacy_catalog_models(&state)
+            }
+        },
+        None => legacy_catalog_models(&state),
+    };
     (
         StatusCode::OK,
         Json(json!({
-            "catalog_version": state.catalog.version,
-            "models": state.catalog.public_models(),
+            "catalog_version": Utc::now().to_rfc3339(),
+            "models": models,
         })),
     )
         .into_response()

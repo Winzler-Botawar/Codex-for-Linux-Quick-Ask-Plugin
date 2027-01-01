@@ -2,6 +2,7 @@ use crate::auth::{AuthError, AuthStore};
 use reqwest::{Client, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 use uuid::Uuid;
@@ -320,5 +321,104 @@ impl NewApiClient {
             return Err(Self::api_error("New API 余额读取失败"));
         }
         Ok(body.data)
+    }
+
+    /// Return the models exposed by enabled New API channels in the shape the
+    /// legacy Quick Ask clients already understand. This keeps the old
+    /// `/v1/catalog` and `/v1/models` paths as compatibility facades while
+    /// making New API the source of truth for model availability.
+    pub async fn model_catalog(&self) -> Result<Vec<Value>, String> {
+        let channels = self
+            .admin_request(
+                reqwest::Method::GET,
+                "/api/channel/?p=1&page_size=100",
+                None,
+            )
+            .await?;
+        let items = channels
+            .data
+            .get("items")
+            .and_then(Value::as_array)
+            .ok_or_else(|| "New API 渠道列表响应无效".to_string())?;
+
+        let mut models = BTreeMap::<String, (String, String)>::new();
+        for channel in items {
+            if channel.get("status").and_then(Value::as_i64).unwrap_or(0) != 1 {
+                continue;
+            }
+            let provider = channel
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("New API")
+                .to_string();
+            let model_text = channel
+                .get("models")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if model_text.trim() == "*" {
+                continue;
+            }
+            for model in model_text
+                .split(',')
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+            {
+                models
+                    .entry(model.to_string())
+                    .or_insert_with(|| (provider.clone(), model.to_string()));
+            }
+        }
+        if models.is_empty() {
+            return Err("New API 没有启用的模型渠道".to_string());
+        }
+
+        let pricing = self
+            .admin_request(reqwest::Method::GET, "/api/option/model_pricing", None)
+            .await
+            .ok();
+        let mut ratios = BTreeMap::<String, f64>::new();
+        if let Some(pricing) = pricing {
+            if let Some(entries) = pricing.data.get("entries").and_then(Value::as_array) {
+                for entry in entries {
+                    let Some(name) = entry.get("model_name").and_then(Value::as_str) else {
+                        continue;
+                    };
+                    if let Some(ratio) = entry
+                        .get("effective")
+                        .and_then(|v| v.get("ModelRatio"))
+                        .and_then(Value::as_f64)
+                    {
+                        ratios.insert(name.to_string(), ratio);
+                    }
+                }
+            }
+        }
+
+        Ok(models
+            .into_iter()
+            .map(|(id, (provider, _))| {
+                let supports_images = {
+                    let lower = id.to_lowercase();
+                    lower.contains("vision")
+                        || lower.contains("vl")
+                        || lower.contains("image")
+                        || lower.contains("multimodal")
+                };
+                json!({
+                    "id": id,
+                    "name": id,
+                    "description": format!("{} 模型", provider),
+                    "provider": provider,
+                    "enabled": true,
+                    "supports_images": supports_images,
+                    "max_input_tokens": 64_000,
+                    "max_output_tokens": 32_768,
+                    "input_token_price": 0,
+                    "output_token_price": 0,
+                    "currency": "CNY",
+                    "multiplier": ratios.get(&id).copied().unwrap_or(1.0),
+                })
+            })
+            .collect())
     }
 }
