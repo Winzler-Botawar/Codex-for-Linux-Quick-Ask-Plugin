@@ -584,13 +584,6 @@ async fn main() {
         .route("/oauth/authorize", get(oidc::OidcService::authorize))
         .route("/oauth/token", post(oidc::OidcService::token))
         .route("/oauth/userinfo", get(oidc::OidcService::userinfo))
-        .route("/v1/auth/challenge", post(challenge_auth))
-        .route("/v1/auth/register", post(register_auth))
-        .route("/v1/auth/login", post(login_auth))
-        .route("/v1/auth/session", get(web_session::restore))
-        .route("/v1/auth/refresh", post(refresh_auth))
-        .route("/v1/auth/confirm", get(confirm_auth))
-        .route("/v1/auth/logout", post(logout_auth))
         .route("/v1/api-keys", get(list_api_keys).post(create_api_key))
         .route(
             "/v1/api-keys/{key_id}",
