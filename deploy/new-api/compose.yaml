@@ -1,0 +1,13 @@
+services:
+  new-api:
+    # The production host may override this with a reachable mirror.
+    # Keep the upstream image as the portable default.
+    image: ${NEW_API_IMAGE:-calciumion/new-api:latest}
+    container_name: quick-ask-new-api
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${NEW_API_PORT:-13000}:3000"
+    env_file:
+      - .env
+    volumes:
+      - ./data:/data

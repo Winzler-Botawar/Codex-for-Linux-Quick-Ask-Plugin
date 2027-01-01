@@ -1,0 +1,1105 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>概览 · Quick Ask 中转站</title>
+<style>
+#empty{text-align:center;padding:48px 18px}
+#empty .icon{color:var(--green);width:32px;height:32px;display:block;margin:0 auto 14px}
+#empty p{margin-top:6px;font-size:14px}
+.row{display:grid;grid-template-columns:minmax(175px,2fr) 1fr 1fr 1fr 60px;gap:12px;align-items:center;padding:18px 22px;font-size:14px}
+.row+.row{border-top:1px solid var(--line)}
+.row.head{padding-block:12px;background:#1d2722;color:var(--muted);font-size:13px}
+.row strong,.row code{display:block;overflow-wrap:anywhere}
+.row code{font-size:12px;color:var(--muted);margin-top:4px}
+.row button{justify-self:end;padding:5px 10px;font-size:13px}
+.danger{color:#ffacac;background:transparent;border-color:#654246}
+.danger:hover{background:#612e37}
+.active{color:var(--green)}
+dialog{width:min(430px,100% - 36px);padding:25px;background:var(--surface);color:var(--text);border:1px solid #42534b;border-radius:16px;box-shadow:0 20px 80px #0008}
+dialog::backdrop{background:#060c0aca;backdrop-filter:blur(4px)}
+dialog h2{margin-bottom:14px;font-size:22px}
+dialog p{overflow-wrap:anywhere}
+label{display:block;margin-top:16px;font-size:14px}
+label input,label select,#secret{display:block;background:#0e1512;border:1px solid var(--line);border-radius:9px;width:100%;margin-top:7px;padding:10px 12px;font-size:16px}
+#secret{color:var(--green);font-size:14px;user-select:all;margin:18px 0}
+dialog .actions{justify-content:flex-end;margin-top:24px;gap:10px}
+#notice:empty,#problem:empty{display:none}
+#notice,#problem{margin-top:16px;color:#ffb2b2}
+#retry{margin-top:12px}
+:root{color-scheme:dark;--bg:#0c1111;--surface:#141b1b;--line:#293534;--text:#f0f6f5;--muted:#9aaead;--green:#79e6bf;--rail:226px}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.6 system-ui,"Noto Sans SC",sans-serif}
+a{text-decoration:none;color:inherit}
+button,input,textarea,select{font:inherit;color:inherit}
+button,.button{display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;border:1px solid #334340;background:#1c2826;color:var(--text);border-radius:9px;padding:9px 16px;font-size:14px;font-weight:550;cursor:pointer}
+button:hover,.button:hover{background:#293831;color:white}
+button:disabled{opacity:.5;cursor:default}
+.primary{background:var(--green);color:#09261e;border-color:transparent}
+.primary:hover{background:#9deed2;color:#09261e}
+:focus-visible{outline:2px solid var(--green);outline-offset:3px}
+.icon,i[data-icon]{width:19px;height:19px;display:inline-flex;flex:none;align-items:center;justify-content:center}
+.icon{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.iconBtn{padding:7px;border:0;background:none;color:#afc1be}
+aside{position:fixed;inset:0 auto 0 0;width:var(--rail);padding:0 14px 16px;display:flex;flex-direction:column;overflow-y:auto;background:#101716;border-right:1px solid var(--line);z-index:5}
+.logo{display:flex;align-items:center;gap:12px;min-height:74px;padding:0 12px;font-size:21px;font-weight:710;letter-spacing:-.6px}
+aside small{display:block;margin:26px 14px 10px;font-size:12px;color:#829591;letter-spacing:.08em}
+aside nav a,footer a{display:flex;align-items:center;gap:13px;border-radius:9px;margin:3px 0;padding:10px 14px;color:#b2c2c0;font-size:14px}
+aside nav a:hover,footer a:hover{background:#1c2725;color:white}
+aside a[aria-current]{color:var(--green);background:#1a3630;font-weight:600}
+aside a[aria-current]::after{content:"";width:5px;height:5px;margin-left:auto;border-radius:50%;background:var(--green)}
+footer{margin-top:auto;padding-top:30px}
+footer a{border-top:1px solid var(--line);border-radius:0;padding-top:18px}
+footer i:last-child{margin-left:auto;transform:scale(.85)}
+.shell{margin-left:var(--rail)}
+header{background:#0f1515;border-bottom:1px solid var(--line)}
+.top,.actions,.heading,.sectionTitle,.health,.inline,.codebox,.shortcut{display:flex;align-items:center;gap:12px}
+.top{padding:0 clamp(24px,3vw,58px);min-height:73px;font-size:14px}
+.top .primary{padding:6px 17px}
+.top strong{font-weight:550}
+.crumb,.signin{color:#b8c6c5}
+.divider{color:#485854}
+.spacer{flex:1}
+.health{gap:8px;margin-right:10px;font-size:13px;color:var(--muted)}
+.health b,.overline b{width:7px;height:7px;background:#899591;border-radius:50%}
+.health.online b,.overline b{background:var(--green);box-shadow:0 0 0 4px #6fe7b914,0 0 12px #78ffd454}
+#guest{padding-left:22px;border-left:1px solid var(--line);gap:22px}
+#avatar{display:grid;place-items:center;border-radius:50%;width:34px;height:34px;background:#9de8d0;color:#184c3d}
+#menu,#shade{display:none}
+main{max-width:1300px;padding:32px clamp(24px,3.2vw,58px) 70px;margin:auto}
+h1,h2,h3,p{margin:0}
+h1{font-size:29px;line-height:1.35;letter-spacing:.01em}
+h2{font-size:18px;line-height:1.5;font-weight:620}
+h3{font-size:16px}
+p,small,.muted{color:var(--muted)}
+small{font-size:13px}
+code{font:14px/1.6 ui-monospace,"Liberation Mono",monospace;overflow-wrap:anywhere}
+.panel{border:1px solid var(--line);background:var(--surface);border-radius:15px;overflow:hidden}
+.padded{padding:24px}
+.heading,.sectionTitle{justify-content:space-between}
+.heading{margin:4px 0 26px}
+.heading p{font-size:14px;margin-top:7px;overflow-wrap:anywhere}
+.sectionTitle{margin:30px 0 15px}
+.sectionTitle a{display:inline-flex;align-items:center;gap:3px;color:var(--muted);font-size:13px}
+.sectionTitle .icon{width:16px}
+.sectionTitle a:hover,.signin:hover,main a:not(.button,.panel):hover{color:var(--green)}
+.panel .sectionTitle{margin:0 0 14px}
+.panel .sectionTitle>i{color:var(--muted)}
+#hero{position:relative;background:linear-gradient(108deg,#182c29 0,#132723 55%,#10211f 100%);border-color:#2f5047;isolation:isolate}
+#hero .copy{padding:36px clamp(28px,3vw,50px) 40px;width:62%}
+#hero h1{font-size:clamp(30px,3.15vw,46px);letter-spacing:-.025em;margin:9px 0 10px}
+#hero p{color:#b0c9c3;line-height:1.8;text-wrap:pretty}
+#hero .actions{margin-top:26px}
+#hero .button:not(.primary){background:#1d322f;border-color:#3d5851}
+#hero .button:not(.primary):hover{background:#2a453d}
+.overline{display:inline-flex;align-items:center;gap:11px;font:600 11px/1.5 ui-monospace,monospace;color:var(--green);letter-spacing:.15em}
+.art{position:absolute;z-index:-1;right:0;top:0;height:100%;width:52%;pointer-events:none}
+.grid3,.grid4,.split,.playGrid,#catalog{display:grid;gap:18px}
+.grid3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.grid4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.split,#catalog{grid-template-columns:repeat(2,minmax(0,1fr))}
+.split{margin-top:22px}
+.tile{display:inline-grid;place-items:center;width:44px;height:44px;border:1px solid #ffffff0d;border-radius:12px;flex:none}
+.tile .icon{width:23px;height:23px}
+.mint{background:#1b3931;color:#72dfba}
+.purple{background:#302b42;color:#c2adff}
+.blue{background:#1e3245;color:#88bffe}
+.shortcut{padding:22px;gap:15px;transition:border-color .15s,background .15s}
+.shortcut:hover{border-color:#53736a;background:#192421}
+.shortcut strong{font-size:16px;font-weight:600}
+.shortcut>i:last-child{margin-left:auto;color:#7b918b}
+.shortcut p{font-size:13px;margin-top:3px}
+.split p,.steps p,.endpoints p{font-size:14px}
+.codebox{margin-top:15px;background:#0d1413;border:1px solid #2b3936;padding:5px 8px 5px 14px;border-radius:9px;justify-content:space-between}
+.codebox code{color:#bcddd3}
+#preview .modelName{margin-top:21px}
+.modelName{display:flex;align-items:center;gap:13px;overflow-wrap:anywhere}
+.modelName code{display:block;color:var(--muted);font-size:13px;margin-top:2px}
+.modelName>.tag{margin-left:auto}
+.tag{color:var(--green);border-radius:6px;background:#1b342d;padding:3px 8px;font-size:12px;white-space:nowrap}
+.filters{margin-bottom:18px}
+.filters input{max-width:340px}
+.trend{margin-top:20px}
+.metric{padding:20px;min-width:0}
+.metric strong{display:block;margin-top:10px;font-size:clamp(20px,2vw,30px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.modelSpecs{display:flex;flex-wrap:wrap;gap:14px;margin:24px 0;font-size:13px;color:#bad0ca}
+#catalog .actions{gap:8px;flex-wrap:wrap}
+#catalog .actions button{font-size:13px;padding:7px 12px}
+#locked{text-align:center;padding:70px 24px}
+#locked h1{margin:15px 0 8px}
+#locked .actions{justify-content:center;margin-top:25px}
+#locked .button{min-width:96px}
+#chart{display:flex;align-items:stretch;gap:3px;background:repeating-linear-gradient(0deg,transparent 0 44px,var(--line) 44px 45px);margin:36px 0 34px;height:180px}
+#chart button{position:relative;flex:1;min-width:0;padding:0 2px;border:0;background:none;display:flex;align-items:flex-end}
+#chart button:hover,#chart button:focus{background:#70deb412}
+#chart b{width:100%;max-width:58px;background:linear-gradient(var(--green),#246f5f);border-radius:4px 4px 0 0;min-height:2px}
+#chartLegend{font-size:13px;min-height:22px}
+.tableWrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px;text-align:left;white-space:nowrap}
+th,td{padding:14px 19px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+th{font-size:13px;font-weight:500;color:var(--muted);background:#192321}
+tbody tr:last-child td{border:0}
+td code{font-size:13px}
+.tableEmpty{padding:50px 18px;text-align:center;font-size:14px}
+.pager{margin:18px 0;justify-content:flex-end}
+.pager button{padding:5px 10px}
+.pager small{margin-right:auto}
+.playGrid{grid-template-columns:minmax(260px,2fr) minmax(0,3fr)}
+#playForm button{width:100%;margin-top:20px}
+.response{display:flex;flex-direction:column;min-height:260px}
+#answer{white-space:pre-wrap;overflow-wrap:anywhere;flex:1;margin:5px 0 24px;line-height:1.9}
+.steps article{display:flex;gap:18px;padding:25px 0}
+.steps article>span{display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:10px;background:#1a3931;color:var(--green)}
+.steps article:first-child{padding-top:0}
+.steps article:last-child{padding-bottom:0}
+.steps h2{font-size:17px;margin-bottom:7px}
+.steps a,.endpoints a,small a,.active{color:var(--green)}
+.steps article+article,.endpoints>*+*{border-top:1px solid var(--line)}
+.endpoints>div{display:flex;justify-content:space-between;gap:15px;overflow-wrap:anywhere;padding:16px 0;flex-wrap:wrap}
+.endpoints p{padding-bottom:15px}
+.endpoints>div:last-child{padding-bottom:0}
+#toast{position:fixed;bottom:30px;left:50%;transform:translateX(-50%);padding:10px 18px;border-radius:9px;background:#e0f7ef;color:#17392e;z-index:10}
+#errorBar{padding:12px 18px}
+#empty,.tableEmpty{color:var(--muted)}
+#errorBar #notice{margin:0}
+#retry{margin:0}
+textarea{width:100%;resize:vertical;min-height:90px}
+label input,label select,label textarea,.filters input,select{background:#0e1514;border:1px solid #344340;border-radius:9px;padding:10px 12px;min-width:0;font-size:14px}
+label textarea{margin-top:7px;display:block}
+select{width:auto;margin:0}
+label select{width:100%;margin-top:7px}
+@media(max-width:1120px){
+ :root{--rail:194px}
+ .grid3,.grid4,.split{gap:12px}
+ .shortcut{padding:17px 14px;gap:10px}
+ .shortcut>i:last-child{display:none}
+ .tile{width:38px;height:38px}
+ .padded,.metric{padding:18px}
+ #hero .copy{padding:29px}
+ .logo{font-size:19px;padding-left:7px}
+}
+@media(max-width:930px){
+ :root{--rail:228px}
+ #menu{display:inline-flex}
+ .shell{margin:0}
+ aside{display:none}
+ body.drawer aside{display:flex}
+ body.drawer #shade{display:block;position:fixed;inset:0;background:#030707bb;z-index:4}
+ body.drawer{overflow:hidden}
+}
+@media(max-width:720px){
+ main{padding:20px 16px 54px}
+ .top{min-height:62px;padding:0 14px;gap:10px}
+ #guest{gap:13px;padding-left:12px}
+ .health span,.crumb,.divider{display:none}
+ .health{margin-right:3px}
+ .top .primary{padding:5px 13px}
+ .grid4{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .grid3,.split,.playGrid,#catalog{grid-template-columns:1fr}
+ .split{margin-top:16px}
+ .shortcut>i:last-child{display:flex}
+ .shortcut{padding:15px 17px;gap:14px}
+ #hero .copy{width:100%;padding:22px 20px 24px}
+ #hero h1{font-size:clamp(25px,5.6vw,32px)}
+ .art{height:135px;width:41%;top:-11px;right:-5%}
+ #hero p{font-size:14px;max-width:76%}
+ #hero .actions{margin-top:20px;gap:8px}
+ #hero .button{padding:8px 12px;font-size:13px}
+ .overline{font-size:10px}
+ .sectionTitle{margin-top:24px}
+ .filters,.heading{flex-wrap:wrap}
+ .filters>*{flex:1}
+ .filters input{min-width:165px}
+ .heading h1{font-size:25px}
+ #chart{gap:1px}
+ #chart button{padding:0 .4%}
+ .row.head{display:none}
+ .row{grid-template-columns:1fr auto;gap:6px;padding:18px}
+ .row>div{grid-column:1/-1;margin-bottom:6px}
+ .row>span{grid-column:1}
+ .row>span::before{content:attr(data-label);display:inline-block;min-width:76px;color:var(--muted);font-size:13px}
+ .row button{grid-column:2;grid-row:2/5}
+}
+@media(max-width:400px){
+ .art{opacity:.55;top:-24px;right:-7%}
+ #hero .button{padding-inline:8px}
+ #hero p{max-width:100%}
+ .codebox code{font-size:12px}
+ .steps{padding:13px}
+ .steps article{gap:8px}
+}
+
+#chart button span,#chart button small{position:absolute;white-space:nowrap;font-size:12px;line-height:18px;font-weight:400}
+#chart button span{bottom:-24px;color:var(--muted)}
+#chart button small{top:-22px;color:var(--green)}
+#chart button:first-child :is(span,small){left:0}
+#chart button:last-child :is(span,small){right:0}
+#chart:has(button:nth-child(8)) button{padding:0 1px}
+#chart:has(button:nth-child(8)) button:nth-child(-n+5) small{left:0}
+#chart:has(button:nth-child(8)) button:nth-last-child(-n+5) small{right:0}
+@media(max-width:679px){#chart:not(:has(button:nth-child(8))) button:not(:first-child,:nth-child(4),:last-child) span{display:none}}
+</style>
+</head>
+<body>
+<div id="shade" hidden></div>
+<aside id="sidebar">
+  <a href="#overview" class="logo"><svg viewBox="0 0 40 40" width="36" aria-hidden="true"><rect width="40" height="40" rx="11" fill="#7ce5c1"/><path d="M28 19a10 10 0 1 1-9-10m4 15 8 8" fill="none" stroke="#102821" stroke-width="3.6" stroke-linecap="round"/><path d="M28 4q.9 7 7 8-6 1-7 8-1-7-7-8 6-1 7-8" fill="#102821"/></svg>Quick Ask</a>
+  <nav id="nav" aria-label="中转站导航">
+    <small>控制台</small>
+    <a href="#overview"><i data-icon="grid" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg></i>概览</a>
+    <a href="#models"><i data-icon="cube" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5"/></svg></i>模型广场</a>
+    <a href="#keys"><i data-icon="key" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M10 10a6.5 6.5 0 1 1 4 4l-3 3H8v3H3v-4zM17 7h.1"/></svg></i>API 密钥</a>
+    <a href="#analytics"><i data-icon="chart" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M3 3v18h18M8 16v-5m5 5V5m5 11V8"/></svg></i>数据看板</a>
+    <a href="#logs"><i data-icon="list" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8 8h8m-8 4h8m-8 4h4"/></svg></i>使用日志</a>
+    <a href="#billing"><i data-icon="wallet" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M3 7h17a2 2 0 0 1 2 2v10H5a2 2 0 0 1-2-2V7Zm0 0V5a2 2 0 0 1 2-2h13M17 13h5"/></svg></i>余额充值</a>
+    <small>开发工具</small>
+    <a href="#play"><i data-icon="terminal" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2ZM6 9l3 3-3 3m6 0h5"/></svg></i>游乐场</a>
+    <a href="#guide"><i data-icon="book" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg></i>接入指南</a>
+    <small>个人</small>
+    <a href="#account"><i data-icon="user" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21a8 7 0 0 1 16 0"/></svg></i>个人资料</a>
+  </nav>
+  <footer>
+    <a href="https://quickask.app/"><i data-icon="home" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M3 10l9-8 9 8v11h-6v-7H9v7H3z"/></svg></i>返回官网<i data-icon="external" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M5 19 18 6M7 6h11v11"/></svg></i></a>
+  </footer>
+</aside>
+<div class="shell">
+<header><div class="top">
+  <button class="iconBtn" id="menu" aria-label="切换导航" aria-controls="sidebar" aria-expanded="false"><i data-icon="sidebar" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2ZM9 4v16"/></svg></i></button>
+  <span class="crumb">中转站</span><span class="divider">/</span><strong id="caption">概览</strong>
+  <div class="spacer"></div>
+  <span id="health" class="health"><b></b><span>检查服务中</span></span>
+  <div id="guest" class="actions" hidden>
+    <a class="signin" href="https://quickask.app/#relay-login">登录</a>
+    <a class="button primary" href="https://quickask.app/#relay-register">注册</a>
+  </div>
+  <a href="#account" id="avatar" aria-label="查看账户" hidden><i data-icon="user" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21a8 7 0 0 1 16 0"/></svg></i></a>
+</div></header>
+<main>
+  <div id="errorBar" class="panel heading" role="alert" hidden><p id="notice"></p><button id="retry">重试</button></div>
+  <section data-page="overview">
+    <div id="hero" class="panel">
+      <svg class="art" viewBox="0 0 530 290" fill="none" aria-hidden="true">
+  <defs>
+    <radialGradient id="halo"><stop stop-color="#26deaf" stop-opacity=".34"/><stop offset="1" stop-color="#1dc49b" stop-opacity="0"/></radialGradient>
+    <linearGradient id="slab" x2=".75" y2="1"><stop stop-color="#1b6559"/><stop offset=".55" stop-color="#164a43"/><stop offset="1" stop-color="#238974"/></linearGradient>
+    <linearGradient id="face"><stop stop-color="#1c7563"/><stop offset=".49" stop-color="#165447"/><stop offset=".52" stop-color="#103a35"/><stop offset="1" stop-color="#112f2c"/></linearGradient>
+    <linearGradient id="top" x2="1" y2=".8"><stop stop-color="#81ffe0"/><stop offset=".43" stop-color="#41bc9b"/><stop offset="1" stop-color="#157460"/></linearGradient>
+    <pattern id="dots" width="40" height="22" patternUnits="userSpaceOnUse"><path d="M0 0 40 22M0 22 40 0" stroke="#77e5c0" stroke-opacity=".13" stroke-width=".7"/><circle cx="20" cy="11" r="1" fill="#72e4bf" opacity=".4"/></pattern>
+    <linearGradient id="fade"><stop stop-color="white" stop-opacity="0"/><stop offset=".4" stop-color="white"/></linearGradient>
+    <mask id="mask"><path fill="url(#fade)" d="M0 0h530v290H0z"/></mask>
+    <filter id="lit" x="-50%" y="-90%" width="200%" height="280%"><feGaussianBlur stdDeviation="4"/></filter>
+    <path id="diamond" d="M-100 -6 -12 -54Q0 -61 12 -54L100 -6Q111 0 100 6L12 54Q0 61 -12 54L-100 6Q-111 0 -100 -6Z"/>
+    <g id="unit">
+      <path d="M-105 0v19q0 4 7 8l86 47q12 7 24 0l86-47q7-4 7-8V0" fill="url(#face)" stroke="#50caa6" stroke-width="1"/>
+      <use href="#diamond" fill="url(#slab)" stroke="#74e4c1"/>
+      <path d="M-91 17l29 16m4 2 10 5" stroke="#92ffda" stroke-width="3" stroke-linecap="round"/>
+      <path d="M71 29v5m7-9v5m7-9v5m7-9v5" stroke="#54c3a5" stroke-width="3" stroke-linecap="round"/>
+    </g>
+    <g id="pin"><circle r="10" fill="#4fffc9" filter="url(#lit)" opacity=".45"/><circle r="5" fill="#92ffdf" stroke="#164a3b" stroke-width="2"/></g>
+  </defs>
+  <g mask="url(#mask)">
+    <path fill="url(#dots)" d="M0 0h530v290H0z"/>
+    <ellipse cx="293" cy="144" rx="238" ry="155" fill="url(#halo)"/>
+    <g stroke="#59c9ad" stroke-width="1.4" opacity=".76">
+      <path d="M0 99l98 54 64-35 120 66 177-97h42l61-34M27 275l135-74h42l78-43 202 111"/>
+      <path d="M404 312l-99-54 124-68h38l66-36M116-15l103 57v26l73 40 170-93M329 162l98-54h46l72-40M60 133l48-26 56 30" stroke-dasharray="4 5"/>
+      <path d="M151 287l98-54-118-65H77L5 128M529 210l-78-43h-66l-93-51"/>
+    </g>
+    <use href="#pin" x="98" y="153"/><use href="#pin" x="459" y="87"/><use href="#pin" x="451" y="167"/><use href="#pin" x="219" y="42"/><use href="#pin" x="162" y="201"/>
+  </g>
+  <g transform="translate(291 94)">
+    <use href="#diamond" transform="translate(0 98) scale(1.35)" stroke="#4e9b84" stroke-dasharray="4 5"/>
+    <use href="#diamond" transform="translate(0 98) scale(1.17)" stroke="#58d8af" fill="#12312d" stroke-width="1.1"/>
+    <use href="#unit" y="78"/>
+    <use href="#diamond" y="67" stroke="#54ffcc" stroke-width="6" filter="url(#lit)"/>
+    <use href="#diamond" y="67" stroke="#a0ffdd" stroke-width="2"/>
+    <use href="#unit" y="39"/>
+    <use href="#diamond" y="28" stroke="#54ffcc" stroke-width="6" filter="url(#lit)"/>
+    <use href="#diamond" y="28" stroke="#a0ffdd" stroke-width="2"/>
+    <use href="#unit"/>
+    <use href="#diamond" fill="url(#top)" stroke="#acffe5" stroke-width="1.6"/>
+    <use href="#diamond" transform="scale(.88)" stroke="#cbffef" opacity=".48"/>
+    <g transform="matrix(1 .55 -1 .55 0 0)"><path d="M22-2a23 23 0 1 1-24-21m12 34 17 17" stroke="#093c32" stroke-width="8" stroke-linecap="round"/><path d="M19-38q1 15 15 16-14 1-15 16-1-15-15-16 14-1 15-16" fill="#e0fff1"/></g>
+  </g>
+</svg>
+      <div class="copy">
+        <span class="overline"><b></b> QUICK ASK RELAY</span>
+        <h1>Quick Ask 中转站</h1>
+        <p>在一处管理 API 密钥、调试模型，跟踪每次调用的用量。</p>
+        <div class="actions">
+          <a class="button primary" href="#keys" id="heroAction"><i data-icon="key" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M10 10a6.5 6.5 0 1 1 4 4l-3 3H8v3H3v-4zM17 7h.1"/></svg></i>管理密钥</a>
+          <a class="button" href="#guide"><i data-icon="book" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg></i>接入指南</a>
+        </div>
+      </div>
+    </div>
+    <div id="overviewStats" hidden>
+      <div class="sectionTitle"><h2>今日用量</h2><a href="#analytics">查看看板 <i data-icon="right" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M9 5 16 12 9 19"/></svg></i></a></div>
+      <div class="grid4" id="today"></div>
+    </div>
+    <div class="sectionTitle"><h2>快捷入口</h2></div>
+    <div class="grid3">
+      <a class="panel shortcut" href="#models"><span class="tile mint"><i data-icon="cube" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5"/></svg></i></span><div><strong>模型广场</strong><p>查看能力与模型 ID</p></div><i data-icon="right" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M9 5 16 12 9 19"/></svg></i></a>
+      <a class="panel shortcut" href="#keys"><span class="tile blue"><i data-icon="key" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M10 10a6.5 6.5 0 1 1 4 4l-3 3H8v3H3v-4zM17 7h.1"/></svg></i></span><div><strong>API 密钥</strong><p>创建和撤销访问密钥</p></div><i data-icon="right" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M9 5 16 12 9 19"/></svg></i></a>
+      <a class="panel shortcut" href="#play"><span class="tile purple"><i data-icon="terminal" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2ZM6 9l3 3-3 3m6 0h5"/></svg></i></span><div><strong>游乐场</strong><p>在线测试模型响应</p></div><i data-icon="right" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M9 5 16 12 9 19"/></svg></i></a>
+    </div>
+    <div class="split">
+      <section class="panel padded">
+        <div class="sectionTitle"><h2>接入地址</h2><i data-icon="link" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-2 2m2 7a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l2-2"/></svg></i></div>
+        <p>在 Quick Ask 客户端的中转服务设置中填写</p>
+        <div class="codebox"><code id="endpoint">https://api.quickask.app</code><button id="copyAddress" class="iconBtn" aria-label="复制接入地址"><i data-icon="copy" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M10 9h9q2 0 2 2v8q0 2-2 2h-9q-2 0-2-2v-8q0-2 2-2ZM4 15H3V3h12v2"/></svg></i></button></div>
+      </section>
+      <section class="panel padded">
+        <div class="sectionTitle"><h2>可用模型</h2><a href="#models">查看全部<i data-icon="right" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M9 5 16 12 9 19"/></svg></i></a></div>
+        <div id="preview"></div>
+      </section>
+    </div>
+    <div id="recent" hidden><div class="sectionTitle"><h2>最近调用</h2><a href="#logs">全部日志<i data-icon="right" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M9 5 16 12 9 19"/></svg></i></a></div><div id="latest" class="panel"></div></div>
+  </section>
+  <section data-page="models" hidden>
+    <div class="heading"><div><h1>模型广场</h1><p>选择模型，复制模型 ID 或在游乐场中测试。</p></div></div>
+    <div class="actions filters">
+      <input type="search" id="search" placeholder="搜索名称或模型 ID" aria-label="搜索模型">
+      <select id="type" aria-label="输入类型"><option value="all">全部能力</option><option value="images">支持图片</option><option value="text">仅文本</option></select>
+    </div>
+    <div id="catalog"></div>
+  </section>
+  <section data-page="keys" hidden>
+    <div class="heading">
+      <div><h1>API 密钥</h1><p id="email"></p></div>
+      <button class="primary" id="create" aria-haspopup="dialog">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>创建密钥
+      </button>
+    </div>
+    <div class="panel">
+      <div id="empty" hidden>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 10a6.5 6.5 0 1 1 4 4l-3 3H8v3H3v-4z"/><circle cx="17" cy="7" r="1"/></svg>
+        <h2>还没有密钥</h2>
+        <p>创建一把密钥，粘贴到 Quick Ask 客户端即可使用。</p>
+      </div>
+      <div id="list" hidden>
+        <div class="row head"><span>名称与前缀</span><span>状态</span><span>最后使用</span><span>到期时间</span><span>操作</span></div>
+        <div id="keys"></div>
+      </div>
+    </div>
+
+  </section>
+  <section data-page="billing" hidden>
+    <div class="heading"><div><h1>余额充值</h1><p>充值金额到账后用于模型调用，支付结果以异步回调为准。</p></div><button id="reloadBilling">刷新</button></div>
+    <div class="grid3">
+      <div class="panel padded"><small>可用余额</small><strong class="balanceValue" id="balanceAvailable">—</strong><p>冻结 <span id="balanceReserved">—</span></p></div>
+      <form class="panel padded" id="topupForm">
+        <h2>创建充值订单</h2>
+        <label>充值金额（元）<input id="topupAmount" type="number" min="0.01" max="100000" step="0.01" value="10" required></label>
+        <label>支付方式<select id="topupProvider"><option value="wechat">微信支付</option><option value="alipay">支付宝</option></select></label>
+        <button class="primary" type="submit" id="topupSubmit">创建订单</button>
+        <p id="topupProblem" role="alert"></p>
+      </form>
+      <div class="panel padded"><h2>支付说明</h2><p>微信支付返回二维码信息，支付宝会打开官方收银台。关闭页面或重复回调不会重复入账。</p></div>
+    </div>
+    <div class="sectionTitle"><h2>充值记录</h2></div>
+    <div class="panel" id="topupOrders"></div>
+  </section>
+  <section data-page="analytics" hidden>
+    <div class="heading"><div><h1>数据看板</h1><p>按北京时间统计已结束的模型调用。</p></div>
+      <select id="range" aria-label="统计周期"><option value="7">近 7 天</option><option value="30">近 30 天</option></select>
+    </div>
+    <div class="grid4" id="totals"></div>
+    <div class="panel padded trend">
+      <div class="sectionTitle"><h2>用量趋势</h2><select id="metric" aria-label="趋势指标"><option value="requests">调用次数</option><option value="tokens">Token 用量</option></select></div>
+      <div id="chart"></div>
+      <p id="chartLegend" role="status"></p>
+    </div>
+    <div class="sectionTitle"><h2>模型用量</h2></div><div id="breakdown" class="panel"></div>
+  </section>
+  <section data-page="logs" hidden>
+    <div class="heading"><div><h1>使用日志</h1><p>最近 30 天的调用记录，不含问题、截图或回答正文。</p></div><button id="reload"><i data-icon="reload" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M21 11a9 9 0 1 0-2 7M21 4v7h-7"/></svg></i>刷新</button></div>
+    <div class="actions filters">
+      <select id="logModel" aria-label="筛选模型"><option value="">全部模型</option></select>
+      <select id="logStatus" aria-label="筛选状态"><option value="">全部状态</option><option value="completed">成功</option><option value="failed">失败</option><option value="cancelled">已取消</option><option value="timeout">超时</option></select>
+    </div>
+    <div class="panel" id="logTable"></div>
+    <div class="actions pager"><small id="pageCount"></small><button id="prev">上一页</button><button id="next">下一页</button></div>
+  </section>
+  <section data-page="play" hidden>
+    <div class="heading"><div><h1>游乐场</h1><p>使用自己的 API 密钥发送一次真实请求，调用将计入对应账户用量。</p></div></div>
+    <div class="playGrid">
+      <form class="panel padded" id="playForm" autocomplete="off">
+        <h2>请求参数</h2>
+        <label>选择模型<select id="playModel" required></select></label>
+        <label>API 密钥<input type="password" autocomplete="off" placeholder="qak_live_…" id="playKey" required pattern="qak_live_\S+"></label>
+        <small>仅用于本次测试。<a href="#keys">创建密钥 ↗</a></small>
+        <label>问题<textarea id="prompt" rows="4" maxlength="8000" placeholder="输入一条测试问题" required></textarea></label>
+        <button class="primary" id="send"><i data-icon="send" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M3 4l18 8-18 8 2-8zM5 12h15"/></svg></i>发送请求</button>
+        <button type="button" id="stop" hidden>停止生成</button>
+      </form>
+      <div class="panel padded response"><div class="sectionTitle"><h2>模型响应</h2><button class="iconBtn" id="clear" aria-label="清空测试"><i data-icon="trash" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg></i></button></div>
+        <div id="answer" role="status">发送请求后，回答会在这里逐步显示。</div><small id="result"></small>
+      </div>
+    </div>
+  </section>
+  <section data-page="guide" hidden>
+    <div class="heading"><div><h1>接入指南</h1><p>将 Quick Ask 桌面客户端连接到中转站。</p></div></div>
+    <div class="panel padded steps">
+      <article><span>1</span><div><h2>创建 API 密钥</h2><p>登录后进入 <a href="#keys">API 密钥</a>，按设备或项目命名并选择有效期。完整密钥只在创建时显示一次。</p></div></article>
+      <article><span>2</span><div><h2>填写服务地址</h2><p>打开客户端设置，选择中转服务，填入下方地址和密钥。客户端会自动补全请求路径。</p><div class="codebox"><code id="guideAddress">https://api.quickask.app</code><button id="copyGuide" class="iconBtn" aria-label="复制地址"><i data-icon="copy" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M10 9h9q2 0 2 2v8q0 2-2 2h-9q-2 0-2-2v-8q0-2 2-2ZM4 15H3V3h12v2"/></svg></i></button></div></div></article>
+      <article><span>3</span><div><h2>选择模型并测试</h2><p>展开客户端的模型下拉框，选择已同步的模型后保存。也可以先在 <a href="#play">游乐场</a> 中测试密钥。</p></div></article>
+    </div>
+    <div class="sectionTitle"><h2>常用接口</h2></div>
+    <div class="panel padded endpoints">
+      <p>请求头使用 <code>Authorization: Bearer &lt;你的密钥&gt;</code></p>
+      <div><code>GET /v1/models</code><span>获取模型列表</span></div>
+      <div><code>POST /v1/quick-ask</code><span>提交问题，获取请求 ID</span></div>
+      <div><code>GET /v1/quick-ask/{id}/events</code><span>读取流式回答</span></div>
+      <div><code>DELETE /v1/quick-ask/{id}</code><span>关闭会话，清除临时内容</span></div>
+    </div>
+  </section>
+  <section data-page="account" hidden>
+    <div class="heading"><h1>个人资料</h1></div>
+    <div class="panel padded endpoints">
+      <div><span>邮箱</span><strong id="accountEmail"></strong></div>
+      <div><span>账户 ID</span><code id="accountID"></code></div>
+      <div><span>账户状态</span><span id="accountState"></span></div>
+      <div><span>登录与退出由 Quick Ask 官网管理</span><a href="https://quickask.app/">返回官网 ↗</a></div>
+    </div>
+  </section>
+  <section id="locked" class="panel padded" hidden>
+    <span class="tile mint"><i data-icon="lock" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg></i></span>
+    <h1 id="lockTitle"></h1>
+    <p id="lockText"></p>
+    <div class="actions"><a href="https://quickask.app/#relay-login" class="button primary">登录</a><a class="button" href="https://quickask.app/#relay-register">注册账户</a></div>
+  </section>
+</main>
+</div>
+<div id="toast" role="status" hidden></div>
+<dialog id="editor" aria-labelledby="title">
+  <h2 id="title"></h2>
+  <form id="keyForm">
+    <label>密钥名称<input id="keyName" maxlength="80" required pattern=".*\S.*" placeholder="例如，工作电脑" autocomplete="off"></label>
+    <label>有效期<select id="expiry"><option value="30">30 天</option><option value="90" selected>90 天</option><option value="365">365 天</option><option value="">永久</option></select></label>
+  </form>
+  <p id="info"></p>
+  <code id="secret" hidden></code>
+  <p id="problem" role="alert"></p>
+  <div class="actions">
+    <button id="cancel">取消</button>
+    <button id="confirm" class="primary" type="submit" form="keyForm">创建密钥</button>
+    <button id="copySecret" class="primary" hidden>复制密钥</button>
+  </div>
+</dialog>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const editor = $("editor");
+  let accountId = "", pendingKey = null, saving = false, revision = 0;
+  function element(tag,text) {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    return node;
+  }
+  const pages = Array.from(document.querySelectorAll("[data-page]"));
+  const tabs = Array.from(document.querySelectorAll("#nav a"));
+  const restricted = { keys:"登录后可创建、复制和撤销个人 API 密钥。", analytics:"登录后查看近期调用趋势、模型分布和 Token 用量。", logs:"登录后可以按模型和状态筛选调用记录。", billing:"登录后查看余额并创建充值订单。", account:"登录后查看你的账户信息。" };
+  let route = "overview", models = [], usage = null, logPage = 1, logVersion = 0, usageVersion = 0, toastTimer;
+  const fmt = n => Number(n).toLocaleString("zh-CN");
+  const statuses = {completed:"成功",cancelled:"已取消",timeout:"超时",failed:"失败"};
+  const day = time => new Date(time + 8 * 3600000).toISOString().slice(0,10);
+  const tokenSum = item => item.input + item.output;
+  const dateTime = t => new Date(t + 8 * 3600000).toISOString().slice(0,19).replace("T"," ");
+  function notify(text) {
+    clearTimeout(toastTimer);
+    $("toast").hidden = false;
+    $("toast").textContent = text;
+    toastTimer = setTimeout(() => $("toast").hidden = true, 2400);
+  }
+  function errorMessage(text) {
+    $("notice").textContent = text;
+    $("errorBar").hidden = !text;
+  }
+  function drawer(open) {
+    document.body.classList.toggle("drawer",open);
+    $("shade").hidden = !open;
+    $("menu").setAttribute("aria-expanded",String(open));
+    if (open) document.querySelector("#nav [aria-current]")?.focus();
+  }
+  $("menu").onclick = () => drawer(!document.body.classList.contains("drawer"));
+  $("shade").onclick = () => drawer(false);
+  $("sidebar").addEventListener("click", event => { if (event.target.closest("a")) drawer(false); });
+  document.addEventListener("keydown",event => {
+    if (event.key === "Escape" && document.body.classList.contains("drawer")) {
+      drawer(false);
+      $("menu").focus();
+    }
+  });
+  document.querySelectorAll('a[href*="#relay-"], #heroAction').forEach(a => {
+    a.addEventListener("click", () => {
+      if (accountId) return;
+      try { sessionStorage.setItem("relay.return",route); } catch {}
+    });
+  });
+  function navigate() {
+    const name = location.hash.slice(1);
+    const target = tabs.find(a => a.hash.slice(1)===name) || tabs[0];
+    const next = target.hash.slice(1);
+    if (route === "play" && next !== route) clearPlay();
+    if (editor.open && next !== route && !saving) editor.close();
+    route = next;
+    tabs.forEach(a => {
+      if (a===target) a.setAttribute("aria-current","page");
+      else a.removeAttribute("aria-current");
+    });
+    const title = target.textContent.trim();
+    $("caption").textContent = title;
+    document.title = title + " · Quick Ask 中转站";
+    const locked = !accountId && Object.hasOwn(restricted, route);
+    $("locked").hidden = !locked;
+    if (locked) {
+      $("lockTitle").textContent = title;
+      $("lockText").textContent = restricted[route];
+    }
+    for (const page of pages) page.hidden = locked || page.dataset.page !== route;
+    if (route==="logs" && accountId) loadLogs();
+    if (route==="billing" && accountId) loadBilling();
+    if (route==="analytics" && usage) drawStats();
+  }
+  window.addEventListener("hashchange",()=>{ navigate(); window.scrollTo(0,0); });
+  function presentAccount(account) {
+    if (accountId !== (account?.id || "")) resetAccount();
+    accountId = account?.id || "";
+    $("guest").hidden = Boolean(accountId);
+    $("avatar").hidden = !accountId;
+    $("email").textContent = $("accountEmail").textContent = account?.email || "";
+    $("accountID").textContent = accountId;
+    $("accountState").textContent = account?.status === "normal" ? "正常" : account?.status || "";
+    $("recent").hidden = $("overviewStats").hidden = !accountId;
+    $("heroAction").lastChild.textContent = accountId ? "管理密钥" : "登录控制台";
+    $("heroAction").href = accountId ? "#keys" : "https://quickask.app/#relay-login";
+    if (accountId) {
+      try {
+        const last = sessionStorage.getItem("relay.return");
+        if (!location.hash && tabs.some(a=>a.hash.slice(1)===last)) history.replaceState(null,"","#"+last);
+        sessionStorage.removeItem("relay.return");
+      } catch {}
+    }
+    navigate();
+  }
+  function resetAccount() {
+    accountId = "";
+    usage = null;
+    logVersion++;
+    usageVersion++;
+    logPage = 1;
+    editor.close();
+    $("secret").textContent = "";
+    $("accountEmail").textContent=$("email").textContent=$("accountID").textContent=$("accountState").textContent="";
+    $("keyForm").reset();
+    for (const id of ["keys","logTable","latest","today","totals","chart","chartLegend","breakdown","pageCount","topupOrders"]) $(id).replaceChildren();
+    $("balanceAvailable").textContent = $("balanceReserved").textContent = "—";
+    $("logModel").replaceChildren(new Option("全部模型",""));
+    $("logStatus").value = "";
+    $("empty").hidden = $("list").hidden = true;
+    clearPlay();
+  }
+  async function refresh() {
+    const current = ++revision;
+    errorMessage("");
+    try {
+      const session = await request("/auth/session");
+      if (current!==revision) return;
+      const prev = accountId;
+      if (!accountId || prev !== session?.account?.id) presentAccount(session?.account);
+      if (accountId) {
+        await Promise.all([loadUsage(), loadKeys()]);
+        if (route==="logs" && prev===accountId) loadLogs();
+      }
+    } catch {
+      if (current!==revision) return;
+      if (!accountId) presentAccount(null);
+      errorMessage("无法读取账户数据，请检查连接后重试。");
+    }
+  }
+  async function getCatalog() {
+    try {
+      const r=await fetch("/v1/catalog",{cache:"no-store",signal:AbortSignal.timeout(10000)});
+      if (!r.ok) throw new Error();
+      models=(await r.json()).models;
+      $("health").classList.add("online");
+      $("health").lastElementChild.textContent="中转服务在线";
+      $("health").title="中转服务在线";
+      const selected=$("playModel").value;
+      $("playModel").replaceChildren(...models.map(m=>new Option(m.name+" · "+m.id,m.id)));
+      if (models.some(m=>m.id===selected)) $("playModel").value=selected;
+      $("preview").replaceChildren(...models.slice(0,3).map(modelHeading));
+      if (!models.length) $("preview").textContent="暂无可用模型";
+      drawCatalog();
+    } catch {
+      $("health").classList.remove("online");
+      $("health").lastElementChild.textContent="连接异常";
+      $("preview").textContent="模型目录暂不可用";
+      errorMessage("无法读取模型目录，请稍后重试。");
+    }
+  }
+  function modelHeading(m) {
+    const box=element("div","");
+    box.className="modelName";
+    const symbol=element("span",m.name.slice(0,1).toUpperCase());
+    symbol.className="tile blue";
+    const detail=element("div","");
+    detail.append(element("strong",m.name),element("code",m.id));
+    const tag=element("span",m.supports_images?"文本 + 图片":"文本");
+    tag.className="tag";
+    box.append(symbol,detail,tag);
+    return box;
+  }
+  function drawCatalog() {
+    const search=$("search").value.trim().toLowerCase(), type=$("type").value;
+    const filtered=models.filter(m=>(m.name+" "+m.id).toLowerCase().includes(search)
+      && (type==="all" || (type==="images")===m.supports_images));
+    $("catalog").replaceChildren(...filtered.map(m=>{
+      const box=element("article","");
+      box.className="panel padded";
+      const head=modelHeading(m);
+      const specs=element("div","");
+      specs.className="modelSpecs";
+      specs.append(element("span","输入上限 "+fmt(m.max_input_tokens)+" tokens"),element("span","输出上限 "+fmt(m.max_output_tokens)+" tokens"));
+      const actions=element("div","");
+      actions.className="actions";
+      const id=element("button","复制模型 ID"), test=element("button","前往测试");
+      id.onclick=()=>copy(id,head.querySelector("code"));
+      test.className="primary";
+      test.onclick=()=>{ $("playModel").value=m.id; location.hash="play"; };
+      actions.append(id,test);
+      box.append(head,specs,actions);
+      return box;
+    }));
+    if (!filtered.length) $("catalog").append(element("p","没有符合条件的模型。"));
+  }
+  $("search").oninput=$("type").onchange=drawCatalog;
+
+  function table(target, headings, rows, empty) {
+    const box=$(target);
+    box.replaceChildren();
+    if (!rows.length) {
+      const text=element("p",empty);
+      text.className="tableEmpty";
+      box.append(text);
+      return;
+    }
+    const wrapper=element("div","");
+    wrapper.className="tableWrap";
+    const t=document.createElement("table"), head=t.createTHead().insertRow();
+    headings.forEach(h=>head.append(element("th",h)));
+    const body=t.createTBody();
+    rows.forEach(values=>{
+      const tr=body.insertRow();
+      values.forEach(value=>tr.insertCell().append(value));
+    });
+    wrapper.append(t);
+    box.append(wrapper);
+  }
+  function displayLogs(target,logs) {
+    table(target,["调用时间（北京）","模型","状态","输入 Token","输出 Token","耗时","请求 ID"],logs.map(log=>{
+      const status=element("span",statuses[log.status]||log.status);
+      if (log.status==="completed") status.className="active";
+      const id=element("code",log.id);
+      return [dateTime(log.time),log.model,status,fmt(log.input),fmt(log.output),(log.duration_ms/1000).toFixed(2)+" 秒",id];
+    }),"暂无调用记录。模型请求结束后会显示在这里。");
+  }
+  async function loadLogs() {
+    const ver=++logVersion;
+    $("prev").disabled=$("next").disabled=true;
+    const q=new URLSearchParams({page:String(logPage)});
+    if ($("logModel").value) q.set("model",$("logModel").value);
+    if ($("logStatus").value) q.set("status",$("logStatus").value);
+    try {
+      const data=await request("/usage?"+q);
+      if (ver!==logVersion) return;
+      const max=Math.max(1,Math.ceil(data.requests/10));
+      if (logPage>max) {logPage=max; return loadLogs();}
+      displayLogs("logTable",data.logs);
+      $("pageCount").textContent="共 "+fmt(data.requests)+" 条 · "+logPage+" / "+max+" 页";
+      $("prev").disabled=logPage<=1;
+      $("next").disabled=logPage>=max;
+    } catch { if (ver===logVersion) errorMessage("日志加载失败，请重试。"); }
+  }
+  $("prev").onclick=()=>{logPage--;loadLogs();};
+  $("next").onclick=()=>{logPage++;loadLogs();};
+  $("logStatus").onchange=$("logModel").onchange=()=>{logPage=1;loadLogs();};
+  $("reload").onclick=()=>{logPage=1;refresh();};
+  function metrics(id, rows) {
+    const sum=key=>rows.reduce((s,r)=>s+r[key],0);
+    const count=sum("requests");
+    $(id).replaceChildren(...[["调用次数",fmt(count)],["输入 Token",fmt(sum("input"))],["输出 Token",fmt(sum("output"))],["成功率",count?(100*sum("success")/count).toFixed(1)+"%":"—"]].map(([label,val])=>{
+      const card=element("div","");
+      card.className="metric panel";
+      card.append(element("small",label),element("strong",val));
+      return card;
+    }));
+  }
+  function drawStats() {
+    if (!usage) return;
+    const days=Array.from({length:Number($("range").value)},(_,i)=>day(Date.now()-i*86400000)).reverse();
+    const rows=usage.daily.filter(r=>r.day>=days[0] && r.day<=days.at(-1));
+    metrics("totals",rows);
+    const byModel=new Map();
+    const values=days.map(()=>0);
+    for (const r of rows) {
+      const v=byModel.get(r.model)||{count:0,input:0,output:0,ms:0};
+      v.count+=r.requests; v.input+=r.input; v.output+=r.output; v.ms+=r.duration_ms;
+      byModel.set(r.model,v);
+      values[days.indexOf(r.day)]+=$("metric").value==="tokens"?tokenSum(r):r.requests;
+    }
+    table("breakdown",["模型","调用次数","输入 Token","输出 Token","平均耗时"],Array.from(byModel,([name,v])=>[name,fmt(v.count),fmt(v.input),fmt(v.output),(v.ms/v.count/1000).toFixed(2)+" 秒"]),"当前时间段没有调用记录。");
+    const max=Math.max(1,...values);
+    const label=i=>days[i]+" · "+$("metric").selectedOptions[0].textContent+" "+fmt(values[i]);
+    $("chart").replaceChildren(...values.map((v,i)=>{
+      const btn=element("button","");
+      const bar=element("b","");
+      bar.style.height=100*v/max+"%";
+      btn.append(bar);
+      const last=days.length-1;
+      if (i===0 || i===last || i===Math.floor(last/2) || (last===6)) {
+        const tick=element("span",days[i].slice(5).replace("-","/"));
+        btn.append(tick);
+      }
+      if (v===max && i===values.indexOf(max)) {
+        const peak=element("small",fmt(v));
+        btn.append(peak);
+      }
+      btn.setAttribute("aria-label",label(i));
+      btn.onfocus=btn.onmouseenter=btn.onclick=()=>{$("chartLegend").textContent=label(i);};
+      return btn;
+    }));
+    $("chartLegend").textContent=days[0]+" 至 "+days.at(-1)+(rows.length?" · 选择日期柱查看用量":" · 暂无调用");
+  }
+  $("range").onchange=$("metric").onchange=drawStats;
+  async function loadUsage() {
+    const version=++usageVersion;
+    const data=await request("/usage");
+    if (version!==usageVersion) return;
+    usage=data;
+    const selected=$("logModel").value;
+    const ids=[...new Set(usage.daily.map(r=>r.model))];
+    $("logModel").replaceChildren(new Option("全部模型",""),...ids.map(id=>new Option(id,id)));
+    if (ids.includes(selected)) $("logModel").value=selected;
+    displayLogs("latest",usage.logs.slice(0,4));
+    metrics("today",usage.daily.filter(r=>r.day===day(Date.now())));
+    drawStats();
+  }
+  const money = cents => "¥" + (Number(cents || 0) / 100).toFixed(2);
+  function renderTopups(orders) {
+    const box = $("topupOrders");
+    box.replaceChildren();
+    if (!orders.length) {
+      const empty = element("p", "还没有充值记录。");
+      empty.className = "tableEmpty";
+      box.append(empty);
+      return;
+    }
+    const wrap = document.createElement("div");
+    wrap.className = "tableWrap";
+    const tableNode = document.createElement("table");
+    const head = tableNode.createTHead().insertRow();
+    ["时间", "金额", "方式", "状态", "操作"].forEach(label => head.append(element("th", label)));
+    const body = tableNode.createTBody();
+    for (const order of orders) {
+      const row = body.insertRow();
+      row.append(element("td", dateTime(order.created_at)));
+      row.append(element("td", money(order.amount)));
+      row.append(element("td", order.payment_provider === "wechat" ? "微信支付" : "支付宝"));
+      const state = element("td", order.status === "paid" ? "已入账" : order.status === "pending" ? "待支付" : order.status);
+      if (order.status === "paid") state.className = "active";
+      row.append(state);
+      const action = document.createElement("td");
+      if (order.status === "pending" && order.checkout_url) {
+        const button = element("button", order.payment_provider === "alipay" ? "打开收银台" : "查看支付信息");
+        button.onclick = () => openCheckout(order);
+        action.append(button);
+      } else action.textContent = "—";
+      row.append(action);
+    }
+    wrap.append(tableNode);
+    box.append(wrap);
+  }
+  async function loadBilling() {
+    if (!accountId) return;
+    try {
+      const [balance, orders] = await Promise.all([request("/balance"), request("/billing/topups")]);
+      $("balanceAvailable").textContent = money(balance.available);
+      $("balanceReserved").textContent = money(balance.reserved);
+      renderTopups(orders.orders || []);
+    } catch (error) {
+      $("topupProblem").textContent = error.message;
+    }
+  }
+  async function openCheckout(order) {
+    const popup = order.payment_provider === "alipay" ? window.open("about:blank", "quickask-alipay") : null;
+    try {
+      if (order.payment_provider === "wechat") {
+        notify("微信支付二维码地址：" + order.checkout_url);
+        return;
+      }
+      const response = await fetch("https://quickask.app/v1/billing/topups/" + encodeURIComponent(order.id) + "/checkout", {
+        headers: {"X-Quick-Ask-Web":"1", "X-Quick-Ask-Account":accountId},
+        credentials: "include",
+        cache: "no-store"
+      });
+      if (!response.ok) throw new Error("无法打开支付宝收银台");
+      const html = await response.text();
+      if (!popup) throw new Error("浏览器阻止了支付窗口，请允许弹窗后重试");
+      popup.document.open();
+      popup.document.write(html);
+      popup.document.close();
+    } catch (error) {
+      $("topupProblem").textContent = error.message;
+    }
+  }
+  $("reloadBilling").onclick = () => loadBilling();
+  $("topupForm").onsubmit = async event => {
+    event.preventDefault();
+    if (!accountId) return;
+    const button = $("topupSubmit");
+    const problem = $("topupProblem");
+    const amount = Math.round(Number($("topupAmount").value) * 100);
+    if (!Number.isSafeInteger(amount) || amount < 1) {
+      problem.textContent = "请输入有效的充值金额。";
+      return;
+    }
+    button.disabled = true;
+    problem.textContent = "";
+    try {
+      const key = "topup-" + crypto.randomUUID();
+      const order = await request("/billing/topups", {
+        method: "POST",
+        headers: {"Idempotency-Key": key},
+        body: JSON.stringify({amount, currency:"CNY", payment_provider:$("topupProvider").value})
+      });
+      if (order.payment_provider === "alipay") await openCheckout(order);
+      else notify("微信支付订单已创建，请使用二维码地址完成支付。");
+      await loadBilling();
+    } catch (error) {
+      problem.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  };
+  let currentTest=null;
+  function clearPlay() {
+    currentTest?.abort();
+    currentTest=null;
+    $("playKey").value=$("prompt").value=$("result").textContent="";
+    $("answer").textContent="发送请求后，回答会在这里逐步显示。";
+    $("send").hidden=false;
+    $("stop").hidden=true;
+  }
+  $("stop").onclick=()=>currentTest?.abort();
+  $("clear").onclick=clearPlay;
+  $("playForm").onsubmit=async event=>{
+    event.preventDefault();
+    if (currentTest || !$("prompt").value.trim()) return;
+    const controller=new AbortController();
+    currentTest=controller;
+    const key=$("playKey").value.trim();
+    $("playKey").value="";
+    $("answer").textContent="等待模型响应…";
+    $("result").textContent="";
+    $("send").hidden=true;
+    $("stop").hidden=false;
+    const headers={Authorization:"Bearer "+key,"Content-Type":"application/json"};
+    let url="", text="";
+    const timer=setTimeout(()=>controller.abort(),120000);
+    async function ask(path,options) {
+      const res=await fetch(path,{...options,headers,credentials:"omit",signal:controller.signal});
+      if (!res.ok) {
+        const data=await res.json().catch(()=>null);
+        throw new Error(data?.error?.message||"请求失败，请核对密钥和模型。");
+      }
+      return res;
+    }
+    try {
+      const model=models.find(m=>m.id===$("playModel").value);
+      if (!model) throw new Error("请选择可用模型。");
+      const res=await ask("/v1/quick-ask",{method:"POST",body:JSON.stringify({
+        model:model.id,question:$("prompt").value.trim(),max_output_tokens:Math.min(1024,model.max_output_tokens)
+      })});
+      const accepted=await res.json();
+      url="/v1/quick-ask/"+encodeURIComponent(accepted.request_id);
+      const stream=await ask(url+"/events",{});
+      const reader=stream.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buffer="";
+      while (currentTest===controller) {
+        const {value,done}=await reader.read();
+        if (done) throw new Error("响应中断，请重试。");
+        buffer+=value;
+        const blocks=buffer.split(/\r?\n\r?\n/);
+        buffer=blocks.pop();
+        for (const block of blocks) {
+          if (currentTest!==controller) return;
+          const line=block.split(/\r?\n/).find(l=>l.startsWith("data:"));
+          if (!line) continue;
+          const data=JSON.parse(line.slice(5));
+          if (data.text) {text+=data.text;$("answer").textContent=text;}
+          if (data.status==="completed") {
+            $("answer").textContent=text||"模型未返回文本。";
+            $("result").textContent="已完成 · 输入 "+fmt(data.usage.input_tokens)+" / 输出 "+fmt(data.usage.output_tokens)+" Token";
+            return;
+          }
+          if (["failed","cancelled","timeout"].includes(data.status)) throw new Error(data.error?.message||"生成已中止。");
+        }
+      }
+    } catch (error) {
+      if (currentTest===controller) {
+        $("answer").textContent=text;
+        $("result").textContent=controller.signal.aborted?"已停止生成。":error.message;
+      }
+    } finally {
+      clearTimeout(timer);
+      if (url) await fetch(url,{method:"DELETE",headers,credentials:"omit",keepalive:true,signal:AbortSignal.timeout(5000)}).catch(()=>{});
+      if (currentTest===controller) {
+        currentTest=null;
+        $("send").hidden=false;
+        $("stop").hidden=true;
+      }
+      if (accountId) loadUsage().catch(()=>{});
+    }
+  };
+  async function request(path, options = {}) {
+    const account = accountId;
+    const headers = {"X-Quick-Ask-Web":"1"};
+    if (account && path !== "/auth/session") headers["X-Quick-Ask-Account"] = account;
+    if (options.headers) Object.assign(headers, options.headers);
+    if (options.body) headers["Content-Type"] = "application/json";
+    const response = await fetch("https://quickask.app/v1" + path, {
+      ...options, headers, credentials:"include", cache:"no-store", signal:AbortSignal.timeout(15000)
+    });
+    const body = response.status === 204 ? null : await response.json();
+    if (path !== "/auth/session" && accountId !== account) throw new Error("账户已切换，请重新加载。");
+    if (!response.ok) {
+      if ([401,403,423].includes(response.status) || body?.error?.code === "account_changed") {
+        presentAccount(null);
+      }
+      throw new Error(body?.error?.message || "请求失败，请稍后重试。");
+    }
+    return body;
+  }
+  const date = value => new Date(value).toLocaleDateString("zh-CN");
+  async function loadKeys() {
+    const data = await request("/api-keys");
+    const rows = data.keys.map(key => {
+      const row = document.createElement("div");
+      row.className = "row";
+      const name = document.createElement("div");
+      name.append(element("strong",key.name),element("code",key.prefix + "…"));
+      row.append(name);
+      const status = key.revoked_at ? "已撤销" : key.expires_at && Date.parse(key.expires_at) <= Date.now() ? "已过期" : "可用";
+      for (const [label,value] of [
+        ["状态",status],["最后使用",key.last_used_at ? date(key.last_used_at) : "未使用"],
+        ["到期时间",key.expires_at ? date(key.expires_at) : "永久"]
+      ]) {
+        const span = element("span",value);
+        span.dataset.label = label;
+        span.className = value === "可用" ? "active" : "";
+        row.append(span);
+      }
+      if (status === "可用") {
+        const button = element("button","撤销");
+        button.className = "danger";
+        button.setAttribute("aria-label","撤销密钥 " + key.name);
+        button.onclick = () => openEditor(key);
+        row.append(button);
+      }
+      return row;
+    });
+    $("keys").replaceChildren(...rows);
+    $("empty").hidden = rows.length > 0;
+    $("list").hidden = !rows.length;
+  }
+  function openEditor(key) {
+    pendingKey = key;
+    $("title").textContent = key ? "撤销密钥" : "创建密钥";
+    $("keyForm").hidden = Boolean(key);
+    $("keyForm").reset();
+    $("info").textContent = key ? "撤销「" + key.name + "」后，使用这把密钥的客户端将无法继续调用模型。此操作无法撤回。" : "";
+    $("problem").textContent = "";
+    $("secret").hidden = $("copySecret").hidden = true;
+    $("confirm").hidden = false;
+    $("confirm").className = key ? "danger" : "primary";
+    $("confirm").textContent = key ? "确认撤销" : "创建密钥";
+    $("confirm").formNoValidate = Boolean(key);
+    $("cancel").textContent = "取消";
+    editor.showModal();
+    $(key ? "cancel" : "keyName").focus();
+  }
+  $("create").onclick = () => openEditor(null);
+  $("cancel").onclick = () => editor.close();
+  editor.oncancel = event => { if (saving) event.preventDefault(); };
+  editor.onclose = () => {
+    $("secret").textContent = "";
+    $("keyForm").reset();
+    pendingKey = null;
+  };
+  $("keyForm").onsubmit = async event => {
+    event.preventDefault();
+    if (saving || $("confirm").hidden || !accountId) return;
+    saving = $("confirm").disabled = $("cancel").disabled = true;
+    $("problem").textContent = "";
+    try {
+      if (pendingKey) {
+        await request("/api-keys/" + encodeURIComponent(pendingKey.id), {method:"DELETE"});
+        editor.close();
+      } else {
+        const days = Number($("expiry").value);
+        const result = await request("/api-keys",{method:"POST",body:JSON.stringify({
+          name:$("keyName").value.trim(),scopes:["quick_ask","models:read"],
+          expires_at:days ? new Date(Date.now() + days * 86400000).toISOString() : null
+        })});
+        $("keyForm").hidden = $("confirm").hidden = true;
+        $("title").textContent = "密钥已创建";
+        $("info").textContent = "完整密钥仅显示这一次。请立即复制并妥善保存。";
+        $("secret").textContent = result.secret;
+        $("secret").hidden = $("copySecret").hidden = false;
+        $("copySecret").textContent = "复制密钥";
+        $("cancel").textContent = "完成";
+        $("copySecret").focus();
+      }
+      loadKeys().catch(() => errorMessage("密钥列表更新失败，请重新加载。"));
+    } catch (error) {
+      if (editor.open) $("problem").textContent = error.message;
+      else errorMessage(error.message);
+    } finally {
+      saving = $("confirm").disabled = $("cancel").disabled = false;
+    }
+  };
+  async function copy(button, source) {
+    const original = button.innerHTML;
+    try {
+      await navigator.clipboard.writeText(source.textContent);
+      if (button.classList.contains("iconBtn")) notify("地址已复制");
+      else button.textContent = "已复制";
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(source);
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+      button.textContent = "请手动复制";
+    }
+    button.disabled = true;
+    setTimeout(() => {button.innerHTML = original; button.disabled = false;},1500);
+  }
+  $("copySecret").onclick = () => copy($("copySecret"),$("secret"));
+  $("copyAddress").onclick = () => copy($("copyAddress"),$("endpoint"));
+
+  $("copyGuide").onclick = () => copy($("copyGuide"),$("guideAddress"));
+  $("retry").onclick = () => {refresh(); getCatalog();};
+  window.addEventListener("pagehide", () => { revision++; resetAccount(); });
+  window.addEventListener("pageshow", event => { if (event.persisted) refresh(); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+  navigate();
+  refresh();
+  getCatalog();
+})();
+</script>
+</body>
+</html>

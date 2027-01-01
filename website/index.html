@@ -15,16 +15,86 @@
     .brand{font-weight:700;font-size:20px;color:var(--text);margin-left:0}.brand span{color:var(--accent)}
     .hero{max-width:760px;padding:28px 0 76px}.eyebrow{color:var(--accent);font-size:14px;letter-spacing:.12em;text-transform:uppercase}.hero h1{font-size:clamp(42px,7vw,78px);line-height:1.04;letter-spacing:-.045em;margin:18px 0}.hero p{font-size:20px;line-height:1.7;color:var(--muted);max-width:660px}.cta{display:inline-flex;margin-top:20px;padding:13px 20px;border-radius:999px;background:var(--accent);color:#0b1713;text-decoration:none;font-weight:700}
     .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.card,.account-card{border:1px solid var(--line);background:rgba(27,35,32,.78);border-radius:20px;padding:24px;min-height:160px}.card b{font-size:18px}.card p{color:var(--muted);line-height:1.7}
-    .account-card{min-height:auto}.account-card h3{margin:0 0 8px;font-size:20px}.account-card small{display:block;color:var(--muted);line-height:1.5}.secondary,.danger{border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:999px;padding:9px 14px;cursor:pointer}.auth-switch{margin:16px 0 0;text-align:center;color:var(--muted);font-size:13px}.auth-switch button{border:0;background:none;color:var(--accent);font:inherit;cursor:pointer;padding:0 0 0 5px}.field{display:block;margin:14px 0;color:var(--muted);font-size:13px}.field input,.field select{width:100%;margin-top:7px;padding:12px 13px;border:1px solid var(--line);border-radius:10px;background:#121a17;color:var(--text);font:inherit}.primary{width:100%;margin-top:8px;border:0;border-radius:10px;padding:12px;background:var(--accent);color:#0b1713;font-weight:700;cursor:pointer}.primary:disabled{opacity:.6;cursor:wait}.status{margin-top:16px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;color:var(--muted);display:none}.status.show{display:block}.status.error{border-color:#743e44;color:#ffb2b2}.account-head{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}.account-head b{display:block}.key-form{display:grid;grid-template-columns:1fr 150px;gap:10px;align-items:end;margin-top:16px}.key-form .field{margin:0}.key-form .primary{margin:0;grid-column:1/-1}.secret{display:flex;gap:8px;align-items:center;margin-top:14px;padding:12px;border:1px solid #81693a;background:#302919;border-radius:10px}.secret code{overflow-wrap:anywhere;color:#ffe2a4;flex:1}.key-row{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}.key-row:last-child{border-bottom:0}.key-row b{display:block}.key-row small{color:var(--muted)}.danger{color:#ffaeae;border-color:#743e44}.model-list{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.model-pill{border:1px solid var(--line);border-radius:999px;padding:8px 11px;color:var(--muted);font-size:13px}.model-pill strong{color:var(--text)}.hidden{display:none!important}
-    .modal-backdrop{position:fixed;inset:0;z-index:30;display:none;align-items:center;justify-content:center;padding:20px;background:rgba(5,10,8,.76);backdrop-filter:blur(6px)}.modal-backdrop.open{display:flex}.modal{position:relative;width:min(100%,560px);max-height:calc(100vh - 40px);overflow:auto;border:1px solid var(--line);border-radius:22px;background:#121a17;box-shadow:0 24px 80px rgba(0,0,0,.45);padding:28px}.modal-close{position:absolute;right:18px;top:14px;border:0;background:transparent;color:var(--muted);font-size:28px;line-height:1;cursor:pointer;padding:4px}.modal-close:hover{color:var(--text)}.modal h2{margin:0 0 8px;font-size:28px}.modal-intro{margin:0 0 20px;color:var(--muted);line-height:1.6}.modal .account-card{padding:0;border:0;background:transparent}.modal .account-card h3{font-size:21px}.modal .status{margin-bottom:0}
-    @media(max-width:720px){nav{padding-bottom:42px;align-items:flex-start}nav div:last-child{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}nav a{margin-left:0}.nav-links{gap:12px}.account-links{gap:10px;margin-left:4px}.grid{grid-template-columns:1fr}.hero{padding-bottom:44px}.key-form{grid-template-columns:1fr}.modal{padding:24px 20px;border-radius:18px}}
+    .account-card{min-height:auto}.account-card h3{margin:0 0 8px;font-size:20px}.account-card small{display:block;color:var(--muted);line-height:1.5}.auth-switch{margin:16px 0 0;text-align:center;color:var(--muted);font-size:13px}.auth-switch button{border:0;background:none;color:var(--accent);font:inherit;cursor:pointer;padding:0 0 0 5px}.field{display:block;margin:14px 0;color:var(--muted);font-size:13px}.field input,.field select{width:100%;margin-top:7px;padding:12px 13px;border:1px solid var(--line);border-radius:10px;background:#121a17;color:var(--text);font:inherit}.primary{width:100%;margin-top:8px;border:0;border-radius:10px;padding:12px;background:var(--accent);color:#0b1713;font-weight:700;cursor:pointer}.primary:disabled{opacity:.6;cursor:wait}.status{margin-top:16px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;color:var(--muted);display:none}.status.show{display:block}.status.error{border-color:#743e44;color:#ffb2b2}.hidden{display:none!important}
+    .modal-backdrop{position:fixed;inset:0;z-index:30;display:none;align-items:center;justify-content:center;padding:20px;background:rgba(5,10,8,.76);backdrop-filter:blur(6px)}.modal-backdrop.open{display:flex}.modal{position:relative;max-height:calc(100vh - 40px);overflow:auto;border:1px solid var(--line);border-radius:22px;background:#121a17;box-shadow:0 24px 80px rgba(0,0,0,.45);padding:28px}.modal-close{position:absolute;right:18px;top:14px;border:0;background:transparent;color:var(--muted);font-size:28px;line-height:1;cursor:pointer;padding:4px}.modal-close:hover{color:var(--text)}.modal h2{margin:0 0 8px;font-size:28px}.modal-intro{margin:0 0 20px;color:var(--muted);line-height:1.6}.modal .account-card{padding:0;border:0;background:transparent}.modal .account-card h3{font-size:21px}.modal .status{margin-bottom:0}
+    @media(max-width:720px){nav{padding-bottom:42px;gap:14px}nav a{margin-left:0}.nav-links{gap:12px}.account-links{gap:10px;margin-left:4px}.grid{grid-template-columns:1fr}.hero{padding-bottom:44px}.modal{padding:24px 20px;border-radius:18px}}
+
+    .nav-links{margin-left:auto}
+    .brand{white-space:nowrap}
+    .account-links,.profile{min-height:42px}
+    .profile{position:relative;display:flex;align-items:center;flex:none}
+    .profile button{font:inherit;background:none;color:inherit;border:0;cursor:pointer}
+    .profile button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+    .avatar-button{display:flex;align-items:center;gap:8px;padding:4px 0 4px 4px}
+    .avatar{width:34px;height:34px;border-radius:50%;flex:none;box-shadow:0 0 0 1px #ffffff26}
+    .avatar-button:hover .avatar,.avatar-button[aria-expanded="true"] .avatar{box-shadow:0 0 0 2px var(--accent)}
+    .caret{width:10px;color:var(--muted)}
+    .profile-menu{position:absolute;z-index:10;top:calc(100% + 9px);right:0;width:min(268px,calc(100vw - 48px));padding:6px;border:1px solid #394640;border-radius:13px;background:#1b2320;box-shadow:0 10px 38px #0006,0 2px 6px #0003;font-size:14px}
+    .profile-header{display:flex;align-items:center;gap:12px;padding:10px 10px 14px;line-height:1.5}
+    .profile-header small{display:block;color:var(--muted);font-size:12px}
+    .profile-header strong{font-weight:600;overflow-wrap:anywhere}
+    .profile-menu hr{border:0;border-top:1px solid var(--line);margin:0 -6px 5px}
+    .profile-menu button{display:flex;align-items:center;padding:10px 12px;width:100%;gap:12px;border-radius:7px;text-align:left}
+    .profile-menu button svg{width:17px;height:17px;color:var(--muted)}
+    .profile-menu button:hover,.profile-menu button:focus-visible{background:#ffffff0e}
+    @media(max-width:540px){
+      nav{display:grid;grid-template-columns:1fr auto;gap:12px}
+      .nav-links{grid-row:2;grid-column:1/-1;margin:0;gap:20px;font-size:14px}
+      .account-links,.profile{grid-area:1/2;justify-self:end;font-size:14px}
+    }
+    .modal{width:min(100%,438px)}
+    #authCard .field{margin:18px 0;font-size:14px;color:var(--text);font-weight:500}
+    #authCard input{background:#0f1613;font-size:16px;min-width:0;font-weight:400}
+    #authCard input:focus{outline:2px solid var(--accent);outline-offset:1px}
+    .code-row{display:flex;gap:10px;align-items:stretch;margin-top:7px}
+    .code-row input{margin:0;letter-spacing:.18em;font-variant-numeric:tabular-nums}
+    .code-row input::placeholder{letter-spacing:normal;font-size:14px}
+    #sendCode{flex:none;min-width:108px;border-radius:10px;border:1px solid #427564;background:#18332b;color:var(--accent);font:inherit;padding:0 12px;cursor:pointer}
+    #sendCode:enabled:hover{background:#22463b}
+    #sendCode:disabled,#authSubmit:disabled{opacity:.6;cursor:default}
+    #codeHint{margin-top:8px;line-height:1.6;font-size:13px;color:var(--muted)}
+    #codeHint.error{color:#ffb2b2}
+    #authSubmit{font-size:16px;margin-top:4px}
+    .modal-intro{font-size:14px}
+    @media(max-width:380px){.modal-backdrop{padding:10px}#sendCode{min-width:96px;padding:0 6px}.modal h2{font-size:23px}}
   </style>
 </head>
 <body>
 <main>
   <nav>
     <a class="brand" href="/">Quick<span>Ask</span></a>
-    <div class="nav-links"><a href="https://api.quickask.app">中转站</a><a href="/docs">文档</a><a href="https://github.com/Winzler-Botawar/Codex-for-Linux-Quick-Ask-Plugin">GitHub</a><span class="account-links"><a id="headerLogin" class="nav-signin" href="#account">登录</a><a id="headerRegister" class="nav-signup" href="#account">注册</a></span></div>
+    <div class="nav-links">
+      <a href="https://api.quickask.app">中转站</a>
+      <a href="/docs">文档</a>
+      <a href="https://github.com/Winzler-Botawar/Codex-for-Linux-Quick-Ask-Plugin">GitHub</a>
+    </div>
+    <div class="account-links" id="guestLinks" style="visibility:hidden">
+      <a id="headerLogin" class="nav-signin" href="#login">登录</a>
+      <a id="headerRegister" class="nav-signup" href="#register">注册</a>
+    </div>
+    <div id="profile" class="profile hidden">
+      <button type="button" class="avatar-button" id="avatarButton" aria-label="账户菜单" aria-expanded="false" aria-controls="profileMenu">
+        <svg class="avatar" viewBox="0 0 40 40" aria-hidden="true">
+          <g id="defaultAvatar">
+            <circle cx="20" cy="20" r="20" fill="#9de8d0"/>
+            <circle cx="20" cy="15" r="7.5" fill="#246451"/>
+            <path d="M4 40c1-10 7-15 16-15s15 5 16 15" fill="#246451"/>
+          </g>
+        </svg>
+        <svg class="caret" viewBox="0 0 10 6" aria-hidden="true"><path d="M0 0h10L5 6Z" fill="currentColor"/></svg>
+      </button>
+      <div class="profile-menu" id="profileMenu" hidden>
+        <div class="profile-header">
+          <svg class="avatar" viewBox="0 0 40 40" aria-hidden="true"><use href="#defaultAvatar"/></svg>
+          <div><small>当前账户</small><strong id="profileEmail"></strong></div>
+        </div>
+        <hr>
+        <button type="button" id="logout">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H4v16h6m5-13 5 5-5 5m5-5H9"/></svg>
+          退出登录
+        </button>
+      </div>
+    </div>
   </nav>
   <section class="hero">
     <div class="eyebrow">Linux desktop assistant</div>
@@ -43,29 +113,24 @@
   <div class="modal-backdrop" id="authModal" aria-hidden="true">
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
       <button id="closeAuthModal" class="modal-close" type="button" aria-label="关闭">×</button>
-      <h2 id="modalTitle">账户与密钥</h2>
-      <p class="modal-intro">登录后可以创建和管理个人访问密钥。密钥只在创建时完整显示一次。</p>
+      <h2 id="modalTitle">登录 Quick Ask</h2>
+      <p class="modal-intro" id="modalIntro">登录后可在中转站管理个人密钥。</p>
       <section id="account">
         <div class="account-card" id="authCard">
-          <h3 id="authTitle">登录 Relay</h3>
-          <small>登录令牌只保存在当前页面内，关闭页面后需要重新登录。邮箱确认由服务端 SMTP 配置决定。</small>
           <form id="authForm">
             <label class="field">邮箱<input id="email" type="email" autocomplete="email" required placeholder="you@example.com"></label>
             <label class="field">密码<input id="password" type="password" autocomplete="current-password" minlength="8" required placeholder="至少 8 个字符"></label>
+            <div id="verificationField" class="field hidden">
+              <label for="emailCode">邮箱验证码</label>
+              <div class="code-row">
+                <input id="emailCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="6 位验证码" aria-describedby="codeHint" disabled>
+                <button id="sendCode" type="button">发送验证码</button>
+              </div>
+              <div id="codeHint" role="status"></div>
+            </div>
             <button id="authSubmit" class="primary" type="submit">登录</button>
           </form>
           <p class="auth-switch"><span id="authSwitchPrompt">没有账户？</span><button id="authSwitchButton" type="button">注册</button></p>
-        </div>
-        <div class="account-card hidden" id="manageCard">
-          <div class="account-head"><div><b id="accountEmail"></b><small>已连接到 api.quickask.app</small></div><button id="logout" class="secondary" type="button">退出登录</button></div>
-          <form id="keyForm" class="key-form">
-            <label class="field">密钥名称<input id="keyName" value="Quick Ask Web" maxlength="80"></label>
-            <label class="field">有效期<select id="keyExpiry"><option value="">永久</option><option value="30">30 天</option><option value="90" selected>90 天</option><option value="365">365 天</option></select></label>
-            <button class="primary" type="submit">创建密钥</button>
-          </form>
-          <div id="secretBox" class="secret hidden"><code id="secretValue"></code><button id="copySecret" class="secondary" type="button">复制</button></div>
-          <div id="keyList"></div>
-          <h3 style="margin:22px 0 4px">可用模型</h3><small>客户端和官网都从同一个模型目录同步。</small><div id="modelList" class="model-list"></div>
         </div>
         <div id="status" class="status" role="status"></div>
       </section>
@@ -74,66 +139,280 @@
 </main>
 <script>
 (() => {
-  const API = "https://api.quickask.app";
-  let accessToken = "";
+  const accountEvents = typeof BroadcastChannel === "function" ? new BroadcastChannel("quickask.account") : null;
+  let revision = 0;
+  let accountId = "";
   let mode = "login";
   const $ = (id) => document.getElementById(id);
-  const authCard = $("authCard"), manageCard = $("manageCard"), status = $("status");
-  const escapeHtml = (value) => String(value ?? "").replace(/[&<>\"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'\"':"&quot;", "'":"&#39;"}[c]));
+  const status = $("status");
+  const relayUrl = "https://api.quickask.app/";
+  let returnToRelay = false;
   function message(text, error = false) { status.textContent = text; status.className = "status show" + (error ? " error" : ""); }
   async function api(path, options = {}) {
-    const headers = {"Content-Type":"application/json", ...(options.headers || {})};
-    if (accessToken) headers.Authorization = "Bearer " + accessToken;
-    const response = await fetch(API + path, {...options, headers});
+    const session = accountId;
+    const headers = {"X-Quick-Ask-Web":"1"};
+    if (options.body) headers["Content-Type"] = "application/json";
+    if (session) headers["X-Quick-Ask-Account"] = session;
+    const response = await fetch(path, {...options, credentials:"same-origin", cache:"no-store", headers});
     let body = null;
     try { body = await response.json(); } catch {}
-    if (!response.ok) throw new Error(body?.error?.message || `请求失败（${response.status}）`);
+    if (session !== accountId) throw new Error("账户已切换");
+    if (session && [401,403,423].includes(response.status) && path !== "/v1/auth/session") {
+      clearAccount();
+      openAuth("login");
+      throw new Error("登录已过期，请重新登录。");
+    }
+    if (!response.ok) throw Object.assign(new Error(body?.error?.message || `请求失败（${response.status}）`), {code:body?.error?.code});
     return body;
   }
+  const email = $("email"), password = $("password"), code = $("emailCode"), send = $("sendCode");
+  const address = () => email.value.trim().toLowerCase();
+  const storageKey = "quickask.registration";
+  let challenge = null, busy = "", timer;
+  function remember(value) {
+    challenge = value;
+    try {
+      if (value) sessionStorage.setItem(storageKey, JSON.stringify(value));
+      else sessionStorage.removeItem(storageKey);
+    } catch {}
+  }
+  // Only keep the request identifier and delivery metadata across a page refresh.
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(storageKey));
+    if (saved?.expires > Date.now()) challenge = saved;
+    else remember(null);
+  } catch {}
+  function hint(text, error = false) {
+    $("codeHint").textContent = text;
+    $("codeHint").classList.toggle("error", error);
+  }
+  function activeChallenge() {
+    return challenge?.email === address() && challenge.expires > Date.now() && challenge.id;
+  }
+  function updateForm() {
+    clearTimeout(timer);
+    const registering = mode === "register";
+    const current = registering && challenge?.email === address();
+    const wait = current ? Math.ceil((challenge.retry - Date.now()) / 1000) : 0;
+    if (current && challenge.expires <= Date.now()) {
+      remember(null);
+      code.value = "";
+      hint("验证码已过期，请重新发送。", true);
+    }
+    email.readOnly = password.readOnly = code.readOnly = Boolean(busy);
+    $("authSwitchButton").disabled = Boolean(busy);
+    send.disabled = Boolean(busy) || wait > 0;
+    send.textContent = busy === "send" ? "发送中…" : wait > 0 ? wait + " 秒后重发" : current ? "重新发送" : "发送验证码";
+    $("authSubmit").disabled = Boolean(busy) || (registering && (!activeChallenge() || !/^[0-9]{6}$/.test(code.value)));
+    $("authSubmit").textContent = busy === "submit" ? "请稍候…" : registering ? "注册" : "登录";
+    if (current && challenge) timer = setTimeout(updateForm, wait > 0 ? 1000 : Math.max(1, challenge.expires - Date.now()));
+  }
+  function showHint() {
+    hint(activeChallenge() ? "验证码已发送，请在 10 分钟内填写最新邮件中的验证码。" : "填好邮箱和密码后，点击「发送验证码」。");
+  }
   function setMode(next) {
+    if (busy) return;
     mode = next;
-    $("authTitle").textContent = mode === "login" ? "登录 Relay" : "注册 Relay";
-    $("authSubmit").textContent = mode === "login" ? "登录" : "注册账户";
-    $("authSwitchPrompt").textContent = mode === "login" ? "没有账户？" : "已有账户？";
-    $("authSwitchButton").textContent = mode === "login" ? "注册" : "登录";
-    $("password").autocomplete = mode === "login" ? "current-password" : "new-password";
+    const registering = mode === "register";
+    if (registering && !email.value && challenge) email.value = challenge.email;
+    $("modalTitle").textContent = registering ? "注册 Quick Ask" : "登录 Quick Ask";
+    $("modalIntro").textContent = registering ? "验证邮箱后即可创建账户。" : "登录后可在中转站管理个人密钥。";
+    $("verificationField").classList.toggle("hidden", !registering);
+    code.disabled = !registering;
+    code.required = registering;
+    code.value = "";
+    status.className = "status";
+    $("authSwitchPrompt").textContent = registering ? "已有账户？" : "没有账户？";
+    $("authSwitchButton").textContent = registering ? "登录" : "注册";
+    password.autocomplete = registering ? "new-password" : "current-password";
+    showHint();
+    updateForm();
   }
-  async function loadManagement() {
-    const [keyData, modelData] = await Promise.all([api("/v1/api-keys"), api("/v1/models")]);
-    $("keyList").innerHTML = keyData.keys?.length ? keyData.keys.map((key) => `<div class="key-row"><div><b>${escapeHtml(key.name || "未命名密钥")}</b><small>${escapeHtml(key.prefix || key.id)} · ${(key.scopes || []).join(", ")}${key.expires_at ? " · 到期 " + new Date(key.expires_at).toLocaleDateString() : ""}</small></div><button class="danger" type="button" data-revoke="${escapeHtml(key.id)}">撤销</button></div>`).join("") : "<small>还没有密钥</small>";
-    $("modelList").innerHTML = modelData.models?.length ? modelData.models.map((model) => `<span class="model-pill"><strong>${escapeHtml(model.name)}</strong> · ${escapeHtml(model.id)}${model.supports_images ? " · 图片" : ""}</span>`).join("") : "<small>暂无可用模型</small>";
-    document.querySelectorAll("[data-revoke]").forEach((button) => button.addEventListener("click", async () => {
-      if (!confirm("撤销后该密钥会立即失效，继续吗？")) return;
-      try { await api("/v1/api-keys/" + encodeURIComponent(button.dataset.revoke), {method:"DELETE"}); message("密钥已撤销"); await loadManagement(); } catch (error) { message(error.message, true); }
-    }));
-  }
+  email.addEventListener("input", () => {
+    code.value = "";
+    showHint();
+    updateForm();
+  });
+  password.addEventListener("input", () => password.setCustomValidity(""));
+  code.addEventListener("input", () => {
+    code.value = code.value.replace(/[^0-9]/g, "");
+    if (activeChallenge()) showHint();
+    updateForm();
+  });
+  code.addEventListener("paste", (event) => {
+    const digits = event.clipboardData.getData("text").replace(/\s/g, "");
+    if (/^[0-9]{6}$/.test(digits)) {
+      event.preventDefault();
+      code.value = digits;
+      code.dispatchEvent(new Event("input"));
+    }
+  });
+  send.addEventListener("click", async () => {
+    if (busy || mode !== "register" || !email.reportValidity()) return;
+    const length = Array.from(password.value).length;
+    password.setCustomValidity(length < 8 || length > 128 ? "密码长度应为 8 到 128 个字符" : "");
+    if (!password.reportValidity()) return;
+    const target = address();
+    busy = "send";
+    status.className = "status";
+    updateForm();
+    hint("正在发送验证码…");
+    try {
+      const data = await api("/v1/auth/challenge", {method:"POST", body:JSON.stringify({channel:"email", address:target, purpose:"register"})});
+      const now = Date.now();
+      remember({email:target, id:data.challenge_id, retry:now + data.retry_after * 1000, expires:now + data.expires_in * 1000});
+      code.value = "";
+      showHint();
+      code.focus();
+    } catch (error) {
+      hint(error.message, true);
+    } finally {
+      busy = "";
+      updateForm();
+    }
+  });
   $("authSwitchButton").addEventListener("click", () => setMode(mode === "login" ? "register" : "login"));
-  function openAuth(nextMode) { setMode(nextMode); $("authModal").classList.add("open"); $("authModal").setAttribute("aria-hidden", "false"); document.body.style.overflow = "hidden"; setTimeout(() => $("email").focus(), 120); }
+  const profile = $("profile"), avatar = $("avatarButton"), menu = $("profileMenu");
+  const modal = $("authModal");
+  function toggleMenu(open) {
+    menu.hidden = !open;
+    avatar.setAttribute("aria-expanded", String(open));
+  }
+  avatar.addEventListener("click", () => toggleMenu(menu.hidden));
+  document.addEventListener("click", (event) => {
+    if (!profile.contains(event.target)) toggleMenu(false);
+  });
+  document.addEventListener("focusin", (event) => {
+    if (!profile.contains(event.target)) toggleMenu(false);
+  });
+  profile.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !menu.hidden) {
+      toggleMenu(false);
+      avatar.focus();
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      toggleMenu(true);
+      $("logout").focus();
+    }
+  });
+  function showAccount(accountEmail) {
+    toggleMenu(false);
+    $("guestLinks").style.visibility = "";
+    $("guestLinks").classList.toggle("hidden", Boolean(accountId));
+    profile.classList.toggle("hidden", !accountId);
+    $("profileEmail").textContent = accountEmail;
+  }
+  function clearAccount() {
+    revision++;
+    accountId = "";
+    showAccount("");
+    $("authForm").reset();
+    setMode("login");
+    closeAuth();
+  }
+  function openAuth(nextMode) {
+    if (accountId) return;
+    toggleMenu(false);
+    setMode(nextMode);
+    modal.classList.add("open");
+    modal.setAttribute("aria-hidden", "false");
+    document.body.style.overflow = "hidden";
+    $("email").focus({preventScroll:true});
+  }
   $("headerLogin").addEventListener("click", (event) => { event.preventDefault(); openAuth("login"); });
   $("headerRegister").addEventListener("click", (event) => { event.preventDefault(); openAuth("register"); });
-  function closeAuth() { $("authModal").classList.remove("open"); $("authModal").setAttribute("aria-hidden", "true"); document.body.style.overflow = ""; }
+  function openAuthFromLink() {
+    const hash = location.hash.slice(1);
+    const fromRelay = hash === "relay-login" || hash === "relay-register";
+    const mode = fromRelay ? hash.slice(6) : hash;
+    if (mode !== "register" && mode !== "login") return;
+    history.replaceState(history.state, "", location.pathname + location.search);
+    if (fromRelay && accountId) { location.replace(relayUrl); return; }
+    returnToRelay = fromRelay;
+    openAuth(mode);
+  }
+  async function restoreSession() {
+    const current = ++revision;
+    try {
+      const result = await api("/v1/auth/session", {signal:AbortSignal.timeout(8000)});
+      if (current !== revision) return;
+      const account = result?.account;
+      if (accountId && accountId !== account?.id) clearAccount();
+      if (account?.id) {
+        accountId = account.id;
+        showAccount(account.email);
+        if (modal.classList.contains("open")) closeAuth();
+      } else showAccount("");
+    } catch {
+      if (current === revision && !accountId) showAccount("");
+    }
+  }
+  if (accountEvents) accountEvents.onmessage = () => restoreSession();
+  window.addEventListener("pageshow", (event) => { if (event.persisted) restoreSession(); });
+  window.addEventListener("hashchange", openAuthFromLink);
+  restoreSession().then(openAuthFromLink);
+  function closeAuth() {
+    returnToRelay = false;
+    modal.classList.remove("open");
+    document.body.style.overflow = "";
+    const target = accountId
+      ? avatar
+      : (mode === "register" ? $("headerRegister") : $("headerLogin"));
+    target.focus({preventScroll:true});
+    modal.setAttribute("aria-hidden", "true");
+  }
   $("closeAuthModal").addEventListener("click", closeAuth);
   $("authModal").addEventListener("click", (event) => { if (event.target === $("authModal")) closeAuth(); });
   document.addEventListener("keydown", (event) => { if (event.key === "Escape" && $("authModal").classList.contains("open")) closeAuth(); });
   $("authForm").addEventListener("submit", async (event) => {
     event.preventDefault();
-    const button = $("authSubmit"); button.disabled = true; message("正在处理…");
+    if (busy) return;
+    const registering = mode === "register";
+    const payload = {email:address(), password:password.value};
+    if (registering) {
+      if (!activeChallenge()) { hint("请先发送验证码。", true); updateForm(); return; }
+      payload.challenge_id = challenge.id;
+      payload.code = code.value;
+    }
+    busy = "submit";
+    updateForm();
+    status.className = "status";
     try {
-      const result = await api(mode === "login" ? "/v1/auth/login" : "/v1/auth/register", {method:"POST", body:JSON.stringify({email:$("email").value.trim(), password:$("password").value})});
-      if (!result?.access_token) { message(`确认邮件已发送到 ${escapeHtml(result.email || $("email").value.trim())}，请点击邮件链接后再登录`); return; }
-      accessToken = result.access_token; $("accountEmail").textContent = result.account?.email || $("email").value.trim(); authCard.classList.add("hidden"); manageCard.classList.remove("hidden"); $("password").value = ""; message("登录成功"); await loadManagement();
-    } catch (error) { message(error.message, true); } finally { button.disabled = false; }
+      const result = await api(registering ? "/v1/auth/register" : "/v1/auth/login", {method:"POST", body:JSON.stringify(payload)});
+      if (!result?.account?.id) throw new Error("未能完成登录，请重试。");
+      revision++;
+      accountId = result.account.id;
+      showAccount(result.account.email);
+      accountEvents?.postMessage("changed");
+      if (returnToRelay) location.replace(relayUrl);
+      closeAuth();
+      $("authForm").reset();
+      remember(null);
+    } catch (error) {
+      if (registering && ["invalid_code","challenge_expired","challenge_locked"].includes(error.code)) {
+        if (error.code !== "invalid_code") remember({...challenge, id:null});
+        code.value = "";
+        hint(error.message, true);
+        code.focus();
+      } else message(error.message, true);
+      return;
+    } finally {
+      busy = "";
+      updateForm();
+    }
   });
-  $("keyForm").addEventListener("submit", async (event) => {
-    event.preventDefault();
+  $("logout").addEventListener("click", async () => {
+    $("logout").disabled = true;
     try {
-      const days = Number($("keyExpiry").value); const expires_at = days ? new Date(Date.now() + days * 86400000).toISOString() : null;
-      const result = await api("/v1/api-keys", {method:"POST", body:JSON.stringify({name:$("keyName").value.trim(), scopes:["quick_ask","models:read"], expires_at})});
-      $("secretValue").textContent = result.secret; $("secretBox").classList.remove("hidden"); message("密钥已创建，请立即复制。关闭页面后无法再次查看完整密钥"); await loadManagement();
-    } catch (error) { message(error.message, true); }
+      await api("/v1/auth/logout", {method:"POST", keepalive:true});
+      clearAccount();
+      accountEvents?.postMessage("changed");
+    } catch {
+      alert("未能确认退出，请检查网络后重试。");
+    } finally {
+      $("logout").disabled = false;
+    }
   });
-  $("copySecret").addEventListener("click", async () => { await navigator.clipboard.writeText($("secretValue").textContent); message("密钥已复制"); });
-  $("logout").addEventListener("click", () => { accessToken = ""; manageCard.classList.add("hidden"); authCard.classList.remove("hidden"); $("secretBox").classList.add("hidden"); message("已退出登录"); });
 })();
 </script>
 </body>

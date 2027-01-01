@@ -7,6 +7,7 @@ license = "MIT"
 [dependencies]
 axum = { version = "0.8", features = ["json", "http1", "tokio"] }
 argon2 = "0.5"
+alipay_sdk_rust = "1.0.16"
 rand_core = { version = "0.6", features = ["getrandom"] }
 base64 = "0.22"
 chrono = { version = "0.4", features = ["serde", "clock"] }
@@ -23,5 +24,7 @@ tokio-util = { version = "0.7", features = ["rt"] }
 tower-http = { version = "0.6", features = ["cors", "trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+url = "2"
 uuid = { version = "1", features = ["v4"] }
+wechat-pay = "0.1.0"
 sha2 = "0.10"

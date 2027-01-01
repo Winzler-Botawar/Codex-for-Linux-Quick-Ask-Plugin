@@ -315,6 +315,73 @@ textarea::placeholder {
 .model-select-control .icon {
   flex: 0 0 auto;
 }
+.relay-model-picker {
+  position: relative;
+  min-width: 0;
+  flex: 1;
+}
+.relay-model-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+}
+.relay-model-trigger:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+.relay-model-trigger .model-option-name {
+  min-width: 110px;
+}
+.relay-model-trigger .model-option-pricing {
+  min-width: 170px;
+}
+.relay-model-chevron {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  color: var(--muted);
+  transition: transform 120ms ease;
+}
+.relay-model-picker.open .relay-model-chevron {
+  transform: rotate(180deg);
+}
+.relay-model-empty {
+  color: var(--muted);
+  font-size: 13px;
+}
+.relay-model-options {
+  bottom: auto;
+  top: calc(100% + 6px);
+  width: min(620px, calc(100vw - 48px));
+}
+.relay-model-options > button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  padding: 8px 9px;
+  border-radius: 6px;
+  gap: 8px;
+  overflow-wrap: anywhere;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+}
+.relay-model-options > button[aria-selected="true"] {
+  background: var(--light);
+  color: var(--accent);
+}
+.relay-model-options > button:hover {
+  background: var(--hover);
+}
 .checkbox {
   display: flex;
   align-items: center;
@@ -340,6 +407,43 @@ textarea::placeholder {
 .note svg {
   margin-top: 2px;
   color: var(--accent);
+}
+.relay-service-card,
+.relay-payment-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 15px 16px;
+  margin-top: 16px;
+  border: 1px solid var(--heavy);
+  border-radius: 12px;
+  background: var(--side);
+}
+.relay-service-card b,
+.relay-payment-card b,
+.relay-service-card small,
+.relay-payment-card small {
+  display: block;
+}
+.relay-service-card small,
+.relay-payment-card small {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.relay-service-card .reset {
+  flex: none;
+  border: 1px solid var(--heavy);
+  border-radius: 8px;
+  padding: 7px 10px;
+}
+.relay-payment-card {
+  margin-top: 20px;
+}
+.relay-payment-card .save {
+  flex: none;
+  text-decoration: none;
 }
 .presets {
   display: flex;
@@ -844,6 +948,44 @@ textarea {
 .keys-heading button svg {
   width: 15px;
 }
+.account-register-link {
+  display: block;
+  margin: 14px auto 0;
+  color: var(--accent);
+  font-size: 13px;
+}
+.profile-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--heavy);
+  border-radius: 10px;
+  padding: 14px;
+  margin-top: 18px;
+}
+.profile-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on);
+  font-size: 18px;
+  font-weight: 650;
+}
+.profile-card > div:nth-child(2) {
+  min-width: 0;
+  flex: 1;
+}
+.profile-card small {
+  display: block;
+  color: var(--muted);
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+}
 .account-card,
 .keys-heading,
 .key-row,
@@ -910,4 +1052,118 @@ textarea {
 }
 .key-row .icon {
   color: var(--error);
+}
+
+.compatible-model {
+  position: relative;
+  padding-right: 4px;
+}
+.compatible-model input[aria-expanded="true"] + button svg {
+  transform: rotate(180deg);
+}
+.compatible-options {
+  position: absolute;
+  z-index: 2;
+  bottom: calc(100% + 5px);
+  left: -1px;
+  width: min(560px, 100%);
+  max-width: calc(100vw - 48px);
+  max-height: 244px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border: 1px solid var(--heavy);
+  border-radius: 10px;
+  background: var(--bg);
+  box-shadow: 0 6px 24px #0002;
+}
+.compatible-options > div {
+  display: flex;
+  align-items: center;
+  padding: 8px 9px;
+  border-radius: 6px;
+  gap: 8px;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.model-option-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 27px;
+  height: 27px;
+  flex: 0 0 27px;
+  border-radius: 8px;
+  color: var(--muted);
+  background: var(--chip);
+  font-size: 13px;
+  font-weight: 700;
+  overflow: hidden;
+}
+.model-option-logo img {
+  width: 21px;
+  height: 21px;
+  object-fit: contain;
+}
+.model-option-logo svg {
+  width: 17px;
+  height: 17px;
+}
+.model-option-name {
+  min-width: 130px;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+.model-option-name strong,
+.model-option-name small,
+.model-option-pricing b,
+.model-option-pricing small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.model-option-name strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+.model-option-name small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.model-option-pricing {
+  min-width: 190px;
+  text-align: right;
+  color: var(--muted);
+}
+.model-option-pricing b {
+  color: var(--fg);
+  font-size: 11px;
+  font-weight: 600;
+}
+.model-option-pricing small {
+  font-size: 10px;
+}
+.model-option-check {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+  color: var(--accent);
+}
+.compatible-options [role="option"] {
+  cursor: pointer;
+  color: var(--fg);
+}
+.compatible-options .highlight,
+.compatible-options [role="option"]:hover {
+  background: var(--hover);
+}
+.compatible-options [aria-selected="true"] {
+  background: var(--light);
+  color: var(--accent);
+}
+@media (max-width: 679px) {
+  .model-option-pricing {
+    min-width: 145px;
+  }
 }

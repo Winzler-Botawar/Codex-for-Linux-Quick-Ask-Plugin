@@ -36,6 +36,18 @@ pub struct Chunk {
     delta: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompatibleModel {
+    pub id: String,
+    pub name: String,
+    pub provider: Option<String>,
+    pub multiplier: Option<f64>,
+    pub input_price: Option<f64>,
+    pub output_price: Option<f64>,
+    pub currency: Option<String>,
+}
+
 // Both transports receive only the attachments enabled for this turn.
 struct ModelInput<'a> {
     text: String,
@@ -144,6 +156,163 @@ pub fn ask(
     Ok(())
 }
 
+fn api_base(endpoint: &str) -> &str {
+    let base = endpoint.trim().trim_end_matches('/');
+    base.strip_suffix("/chat/completions").unwrap_or(base)
+}
+
+fn number(value: Option<&Value>) -> Option<f64> {
+    value.and_then(|value| {
+        value
+            .as_f64()
+            .or_else(|| value.as_str()?.trim().parse::<f64>().ok())
+    })
+}
+
+fn first_number(item: &Value, keys: &[&str]) -> Option<f64> {
+    keys.iter().find_map(|key| number(item.get(*key)))
+}
+
+fn model_options(body: &[u8]) -> Result<Vec<CompatibleModel>, String> {
+    let value: Value = serde_json::from_slice(body).map_err(|_| "服务未返回有效的模型列表")?;
+    let items = value
+        .get("data")
+        .and_then(Value::as_array)
+        .ok_or("此服务不支持标准模型列表")?;
+    let mut seen = std::collections::HashSet::new();
+    let models: Vec<_> = items
+        .iter()
+        .filter_map(|item| Some((item, item.get("id")?.as_str()?.trim())))
+        .filter(|(_, id)| !id.is_empty() && !id.contains(char::is_control) && seen.insert(*id))
+        .map(|(item, id)| {
+            let pricing = item.get("pricing").and_then(Value::as_object);
+            let input_price = first_number(
+                item,
+                &[
+                    "input_price_per_million",
+                    "input_price",
+                    "input_token_price",
+                ],
+            )
+            .or_else(|| pricing.and_then(|p| number(p.get("input_per_million"))))
+            .or_else(|| pricing.and_then(|p| number(p.get("prompt")).map(|v| v * 1_000_000.0)));
+            let output_price = first_number(
+                item,
+                &[
+                    "output_price_per_million",
+                    "output_price",
+                    "output_token_price",
+                ],
+            )
+            .or_else(|| pricing.and_then(|p| number(p.get("output_per_million"))))
+            .or_else(|| pricing.and_then(|p| number(p.get("completion")).map(|v| v * 1_000_000.0)));
+            CompatibleModel {
+                id: id.to_owned(),
+                name: item
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or(id)
+                    .trim()
+                    .to_owned(),
+                provider: item
+                    .get("owned_by")
+                    .or_else(|| item.get("provider"))
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                multiplier: first_number(item, &["multiplier", "ratio", "rate"]),
+                input_price,
+                output_price,
+                currency: item
+                    .get("currency")
+                    .or_else(|| pricing.and_then(|p| p.get("currency")))
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+            }
+        })
+        .collect();
+    if models.is_empty() {
+        return Err("服务没有返回可用模型".into());
+    }
+    Ok(models)
+}
+
+pub async fn compatible_models(
+    endpoint: &str,
+    token: &str,
+) -> Result<Vec<CompatibleModel>, String> {
+    crate::config::check_endpoint(endpoint)?;
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(12))
+        .build()
+        .map_err(|_| "无法初始化模型连接")?;
+    let mut request = client.get(format!("{}/models", api_base(endpoint)));
+    if !token.trim().is_empty() {
+        request = request.bearer_auth(token.trim());
+    }
+    let mut response = request
+        .send()
+        .await
+        .map_err(|_| "连接失败，请检查服务地址和网络")?;
+    match response.status().as_u16() {
+        200 => (),
+        401 | 403 => return Err("请填写有效的 API 密钥并检查权限".into()),
+        404 | 405 => return Err("找不到模型列表，请检查服务地址".into()),
+        status => return Err(format!("获取模型失败（HTTP {status}）")),
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| "读取模型列表失败")? {
+        if body.len() + chunk.len() > 4 * 1024 * 1024 {
+            return Err("模型列表过大".into());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    model_options(&body)
+}
+
+#[test]
+fn compatible_catalog_uses_same_api_base_as_chat() {
+    for endpoint in [
+        "https://example.org/v1/",
+        " https://example.org/v1/chat/completions/ ",
+    ] {
+        assert_eq!(api_base(endpoint), "https://example.org/v1");
+    }
+    assert_eq!(
+        api_base("http://localhost:11434/v1"),
+        "http://localhost:11434/v1"
+    );
+    assert_eq!(api_base("https://example.org"), "https://example.org");
+}
+
+#[test]
+fn compatible_catalog_keeps_unique_nonempty_ids_in_provider_order() {
+    let json = br#"{"data":[{"id":" z/chat "},{"id":"a"},{"id":"z/chat"},{"id":""},{"id":42},{}]}"#;
+    assert_eq!(
+        model_options(json)
+            .unwrap()
+            .iter()
+            .map(|m| m.id.as_str())
+            .collect::<Vec<_>>(),
+        ["z/chat", "a"]
+    );
+    assert!(model_options(b"{}").is_err());
+    assert!(model_options(br#"{"data":[]}"#).is_err());
+    assert!(model_options(b"invalid").is_err());
+}
+
+#[test]
+fn compatible_catalog_reads_extended_pricing_metadata() {
+    let json = br#"{"data":[{"id":"deepseek-chat","name":"DeepSeek Chat","owned_by":"deepseek","multiplier":1.2,"pricing":{"prompt":0.000001,"completion":0.000002,"currency":"USD"}}]}"#;
+    let model = &model_options(json).unwrap()[0];
+    assert_eq!(model.name, "DeepSeek Chat");
+    assert_eq!(model.provider.as_deref(), Some("deepseek"));
+    assert_eq!(model.multiplier, Some(1.2));
+    assert_eq!(model.input_price, Some(1.0));
+    assert_eq!(model.output_price, Some(2.0));
+    assert_eq!(model.currency.as_deref(), Some("USD"));
+}
+
 fn api(
     c: &Config,
     input: &ModelInput<'_>,
@@ -156,12 +325,7 @@ fn api(
         .timeout(Duration::from_secs(150))
         .build()
         .map_err(|_| "无法初始化模型连接")?;
-    let base = c.endpoint.trim().trim_end_matches('/');
-    let url = if base.ends_with("/chat/completions") {
-        base.into()
-    } else {
-        format!("{base}/chat/completions")
-    };
+    let url = format!("{}/chat/completions", api_base(&c.endpoint));
     let mut request=client.post(url).json(&json!({"model":c.model.trim(),"stream":true,"messages":[{"role":"user","content":content}]}));
     if !c.token.is_empty() {
         request = request.bearer_auth(c.token.trim())

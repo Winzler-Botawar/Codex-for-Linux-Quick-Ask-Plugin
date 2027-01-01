@@ -190,8 +190,23 @@ struct Picker {
     press: Option<Press>,
     drag: Option<Outline>,
     context: bool,
+    invalid_clicks: u8,
 }
 impl Picker {
+    /// Keep the picker armed after the first click that produced no usable
+    /// selection. The next invalid click cancels the invocation and releases
+    /// the temporary pointer grab.
+    fn retry_invalid_click(&mut self) -> bool {
+        if keep_after_invalid_click(&mut self.invalid_clicks) {
+            self.press = None;
+            self.drag = None;
+            self.last = None;
+            true
+        } else {
+            false
+        }
+    }
+
     fn update(&mut self, desk: &Desk) -> Result<Option<Selection>, Error> {
         let logical = |x: i16, y: i16| (i32::from(x) / self.scale, i32::from(y) / self.scale);
         while let Some(event) = self.input.conn.poll_for_event()? {
@@ -316,6 +331,9 @@ impl Picker {
             // A failed text gesture should never become a screenshot of a
             // neighboring control, nor should it reuse the previous PRIMARY.
             if drag.2.max(drag.3) > 4 || target.hit.is_none() {
+                if self.retry_invalid_click() {
+                    return Ok(None);
+                }
                 return Ok(Some(Selection::Cancel));
             }
         } else if self.drag.is_some() || drag.2.max(drag.3) > 5 {
@@ -326,6 +344,15 @@ impl Picker {
             }));
         }
         Ok(Some(Selection::Control(target.hit.clone(), p.start)))
+    }
+}
+
+fn keep_after_invalid_click(clicks: &mut u8) -> bool {
+    if *clicks == 0 {
+        *clicks = 1;
+        true
+    } else {
+        false
     }
 }
 
@@ -351,6 +378,7 @@ pub fn pick(app: AppHandle, context: bool) {
         press: None,
         drag: None,
         context,
+        invalid_clicks: 0,
     };
     glib::timeout_add_local(Duration::from_millis(9), move || {
         let d = app.state::<Desk>();
@@ -362,11 +390,11 @@ pub fn pick(app: AppHandle, context: bool) {
                 Selection::Cancel
             }
         };
-        picker.badge.hide();
-        picker.badge.close();
-        drop(picker.drag.take());
         match done {
             Selection::Screenshot(start, end) => {
+                picker.badge.hide();
+                picker.badge.close();
+                drop(picker.drag.take());
                 // Unmap all decorations, then give the compositor (or the exposed
                 // X11 clients) a redraw before the single read at mouse-up.
                 if let Some(display) = gdk::Display::default() {
@@ -384,10 +412,28 @@ pub fn pick(app: AppHandle, context: bool) {
                 return glib::ControlFlow::Break;
             }
             Selection::Text(pid, owner, start, end) => {
+                picker.badge.hide();
+                picker.badge.close();
+                drop(picker.drag.take());
                 selected(&app, pid, owner, start, end, context)
             }
-            Selection::Control(hit, point) => control(&app, hit, point),
-            Selection::Cancel => (),
+            Selection::Control(hit, point) => {
+                // Hide the badge while reading the desktop so it cannot be
+                // included in a control crop. Keep its window alive if this
+                // click did not produce a usable target and the picker remains
+                // armed for the second attempt.
+                picker.badge.hide();
+                if !control(&app, hit, point) && picker.retry_invalid_click() {
+                    return glib::ControlFlow::Continue;
+                }
+                picker.badge.close();
+                drop(picker.drag.take());
+            }
+            Selection::Cancel => {
+                picker.badge.hide();
+                picker.badge.close();
+                drop(picker.drag.take());
+            }
         }
         BUSY.set(false);
         glib::ControlFlow::Break
@@ -418,7 +464,7 @@ fn selected(app: &AppHandle, pid: u32, owner: Window, start: Point, end: Point, 
     });
 }
 
-fn control(app: &AppHandle, hit: Option<Hit>, point: Point) {
+fn control(app: &AppHandle, hit: Option<Hit>, point: Point) -> bool {
     let root = gdk::Window::default_root_window();
     let (_, _, w, h) = root.geometry();
     let (crop, desc) = if let Some((x, y, bw, bh, desc)) = hit {
@@ -438,17 +484,28 @@ fn control(app: &AppHandle, hit: Option<Hit>, point: Point) {
         let width = (x + 280).min(monitor.x() + monitor.width()) - left;
         let height = (y + 140).min(monitor.y() + monitor.height()) - top;
         let Some(local) = root.pixbuf(left, top, width, height) else {
-            return;
+            return false;
         };
         let scale = root.scale_factor().max(1);
         let Some((l, t, w, h)) =
             crate::visual::detect(&local, (x - left) * scale, (y - top) * scale)
         else {
-            return;
+            return false;
         };
         (Some(local.new_subpixbuf(l, t, w, h)), String::new())
     };
     if let Some(crop) = crop {
-        submit_crop(app, crop, desc, point, None)
+        submit_crop(app, crop, desc, point, None);
+        true
+    } else {
+        false
     }
+}
+
+#[test]
+fn first_invalid_click_keeps_picker_armed() {
+    let mut clicks = 0;
+    assert!(keep_after_invalid_click(&mut clicks));
+    assert_eq!(clicks, 1);
+    assert!(!keep_after_invalid_click(&mut clicks));
 }

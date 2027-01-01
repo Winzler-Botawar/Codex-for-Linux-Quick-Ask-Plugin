@@ -3,7 +3,7 @@ use axum::{
     http::{header::HeaderValue, HeaderMap, StatusCode},
     response::{
         sse::{Event, Sse},
-        IntoResponse, Response,
+        Html, IntoResponse, Response,
     },
     routing::{get, post},
     Json, Router,
@@ -34,6 +34,9 @@ use tracing::{error, info};
 use uuid::Uuid;
 
 mod auth;
+mod new_api;
+mod payments;
+mod web_session;
 use auth::{AuthContext, AuthError, AuthStore, RegistrationResult};
 
 const DEFAULT_TTL_SECONDS: i64 = 86_400;
@@ -48,6 +51,9 @@ struct AppState {
     provider: Arc<DeepSeekProvider>,
     catalog: Arc<ModelCatalog>,
     auth: AuthStore,
+    payments: Arc<payments::PaymentGateway>,
+    new_api: Option<Arc<new_api::NewApiClient>>,
+    new_api_use_balance: bool,
     ttl: ChronoDuration,
     mock: bool,
 }
@@ -78,6 +84,10 @@ struct RequestData {
     finished_at: Option<DateTime<Utc>>,
     error: Option<ErrorBody>,
     usage: Usage,
+    input_token_price: u64,
+    output_token_price: u64,
+    price_multiplier: f64,
+    reserved_amount: u64,
     next_event_id: u64,
     events_cache: Vec<StoredEvent>,
     cancel_requested: bool,
@@ -135,6 +145,21 @@ struct QuickAskRequest {
 struct AuthCredentials {
     email: String,
     password: String,
+}
+
+#[derive(Deserialize)]
+struct ChallengeRequest {
+    channel: String,
+    address: String,
+    purpose: String,
+}
+
+#[derive(Deserialize)]
+struct RegisterRequest {
+    email: String,
+    password: String,
+    challenge_id: Option<String>,
+    code: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -202,7 +227,7 @@ struct Usage {
     #[serde(skip_serializing_if = "Option::is_none")]
     image_tokens: Option<u64>,
     billed_amount: u64,
-    currency: &'static str,
+    currency: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -227,12 +252,17 @@ struct DeepSeekProvider {
     base_url: String,
     api_key: Option<String>,
     model: String,
+    new_api_base_url: Option<String>,
+    new_api_api_key: Option<String>,
+    new_api_model: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct ModelDefinition {
     id: String,
     name: String,
+    #[serde(default)]
+    description: String,
     provider: String,
     #[serde(skip_serializing)]
     upstream_model: String,
@@ -242,6 +272,85 @@ struct ModelDefinition {
     max_output_tokens: u32,
     input_token_price: u64,
     output_token_price: u64,
+    #[serde(default = "default_currency")]
+    currency: String,
+    #[serde(default = "default_multiplier")]
+    multiplier: f64,
+}
+
+fn default_currency() -> String {
+    "CNY".to_string()
+}
+
+fn default_multiplier() -> f64 {
+    1.0
+}
+
+fn token_cost(tokens: u64, price_per_million: u64, multiplier: f64) -> u64 {
+    if tokens == 0 || price_per_million == 0 || !multiplier.is_finite() || multiplier <= 0.0 {
+        return 0;
+    }
+    let amount = tokens as f64 * price_per_million as f64 * multiplier / 1_000_000.0;
+    if !amount.is_finite() || amount <= 0.0 {
+        0
+    } else if amount >= u64::MAX as f64 {
+        u64::MAX
+    } else {
+        amount.ceil() as u64
+    }
+}
+
+fn estimate_request_charge(model: &ModelDefinition, payload: &QuickAskRequest) -> u64 {
+    let mut input_chars = payload.question.chars().count();
+    input_chars += payload
+        .selected_text
+        .as_deref()
+        .unwrap_or_default()
+        .chars()
+        .count();
+    input_chars += payload
+        .context_text
+        .as_deref()
+        .unwrap_or_default()
+        .chars()
+        .count();
+    input_chars += payload
+        .history
+        .iter()
+        .map(|turn| turn.question.chars().count() + turn.answer.chars().count())
+        .sum::<usize>();
+    let input_tokens = ((input_chars as u64).saturating_add(3) / 4).max(1);
+    token_cost(input_tokens, model.input_token_price, model.multiplier).saturating_add(token_cost(
+        payload.max_output_tokens as u64,
+        model.output_token_price,
+        model.multiplier,
+    ))
+}
+
+fn usage_charge(data: &RequestData) -> u64 {
+    token_cost(
+        data.usage.input_tokens,
+        data.input_token_price,
+        data.price_multiplier,
+    )
+    .saturating_add(token_cost(
+        data.usage.output_tokens,
+        data.output_token_price,
+        data.price_multiplier,
+    ))
+}
+
+async fn settle_or_release_billing(state: &AppState, entry: &RequestEntry, charge: Option<u64>) {
+    if entry.owner_user_id.is_none() || state.new_api_use_balance {
+        return;
+    }
+    let result = match charge {
+        Some(amount) => state.auth.settle_request(&entry.id, amount),
+        None => state.auth.release_request(&entry.id),
+    };
+    if let Err(error) = result {
+        error!(request_id = %entry.id, code = error.code, "failed to settle request billing");
+    }
 }
 
 #[derive(Clone)]
@@ -259,6 +368,8 @@ impl ModelCatalog {
         let default_definition = ModelDefinition {
             id: default_model.to_string(),
             name: env::var("DEEPSEEK_MODEL_NAME").unwrap_or_else(|_| "DeepSeek".to_string()),
+            description: env::var("DEEPSEEK_MODEL_DESCRIPTION")
+                .unwrap_or_else(|_| "DeepSeek 模型".to_string()),
             provider: "deepseek".to_string(),
             upstream_model: default_model.to_string(),
             enabled: true,
@@ -267,6 +378,12 @@ impl ModelCatalog {
             max_output_tokens: 32_768,
             input_token_price: 0,
             output_token_price: 0,
+            currency: env::var("MODEL_CURRENCY").unwrap_or_else(|_| default_currency()),
+            multiplier: env::var("MODEL_MULTIPLIER")
+                .ok()
+                .and_then(|value| value.parse::<f64>().ok())
+                .filter(|value| value.is_finite() && *value >= 0.0)
+                .unwrap_or_else(default_multiplier),
         };
         let definitions = env::var("MODEL_CATALOG_JSON")
             .ok()
@@ -385,6 +502,14 @@ async fn main() {
         mailer,
     )
     .unwrap_or_else(|error| panic!("cannot open auth database {auth_db_path}: {error}"));
+    let payments = Arc::new(
+        payments::PaymentGateway::from_env()
+            .unwrap_or_else(|error| panic!("cannot configure payment gateway: {error}")),
+    );
+    let new_api = new_api::NewApiClient::from_env().map(Arc::new);
+    let new_api_use_balance = env::var("NEW_API_USE_BALANCE")
+        .map(|v| matches!(v.to_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+        .unwrap_or(false);
     let provider = DeepSeekProvider {
         client: Client::new(),
         base_url: env::var("DEEPSEEK_BASE_URL")
@@ -393,6 +518,16 @@ async fn main() {
             .ok()
             .filter(|v| !v.trim().is_empty()),
         model: env::var("DEEPSEEK_MODEL").unwrap_or_else(|_| "deepseek-flash".into()),
+        new_api_base_url: env::var("NEW_API_BASE_URL")
+            .ok()
+            .map(|value| value.trim().trim_end_matches('/').to_string())
+            .filter(|value| !value.is_empty()),
+        new_api_api_key: env::var("NEW_API_API_KEY")
+            .ok()
+            .filter(|value| !value.trim().is_empty()),
+        new_api_model: env::var("NEW_API_MODEL")
+            .ok()
+            .filter(|value| !value.trim().is_empty()),
     };
     let catalog = Arc::new(ModelCatalog::from_env(&provider.model));
     let cors = match env::var("CORS_ALLOW_ORIGIN")
@@ -428,6 +563,9 @@ async fn main() {
         provider: Arc::new(provider),
         catalog,
         auth,
+        payments,
+        new_api,
+        new_api_use_balance,
         ttl: ChronoDuration::seconds(ttl_seconds),
         mock,
     };
@@ -435,8 +573,10 @@ async fn main() {
 
     let app = Router::new()
         .route("/healthz", get(healthz))
+        .route("/v1/auth/challenge", post(challenge_auth))
         .route("/v1/auth/register", post(register_auth))
         .route("/v1/auth/login", post(login_auth))
+        .route("/v1/auth/session", get(web_session::restore))
         .route("/v1/auth/refresh", post(refresh_auth))
         .route("/v1/auth/confirm", get(confirm_auth))
         .route("/v1/auth/logout", post(logout_auth))
@@ -446,6 +586,17 @@ async fn main() {
             axum::routing::delete(revoke_api_key),
         )
         .route("/v1/models", get(list_models))
+        .route("/v1/catalog", get(public_catalog))
+        .route("/v1/usage", get(auth::usage::report))
+        .route("/v1/balance", get(auth::billing::get_balance))
+        .route("/v1/billing/topups", post(create_topup).get(list_topups))
+        .route("/v1/billing/topups/{topup_id}", get(get_topup))
+        .route(
+            "/v1/billing/topups/{topup_id}/checkout",
+            get(topup_checkout),
+        )
+        .route("/v1/webhooks/payments/{provider}", post(payment_webhook))
+        .route_layer(axum::middleware::from_fn(web_session::guard))
         .route("/v1/capabilities", get(capabilities))
         .route("/v1/quick-ask", post(create_quick_ask))
         .route(
@@ -457,7 +608,13 @@ async fn main() {
         .route("/v1/quick-ask/{request_id}/cancel", post(cancel_quick_ask))
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
         .layer(cors)
-        .layer(TraceLayer::new_for_http())
+        .layer(axum::middleware::from_fn(web_session::relay_cors))
+        .layer(
+            TraceLayer::new_for_http().make_span_with(|req: &axum::extract::Request| {
+                // Never include email confirmation tokens in request spans.
+                tracing::debug_span!("request", method = %req.method(), path = req.uri().path())
+            }),
+        )
         .with_state(state);
 
     let address: SocketAddr = format!("{host}:{port}")
@@ -474,6 +631,249 @@ async fn healthz() -> Json<Value> {
     Json(json!({"ok": true, "service": "quick-ask-server"}))
 }
 
+async fn create_topup(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<auth::billing::TopUpRequest>,
+) -> Response {
+    let auth = match web_session::authenticate(&state.auth, &headers) {
+        Ok(Some(auth)) => auth,
+        Ok(None) => {
+            return api_error(
+                StatusCode::UNAUTHORIZED,
+                "authentication_required",
+                "请先登录后充值",
+                false,
+                "login",
+                None,
+            )
+        }
+        Err(error) => return auth_failure(error),
+    };
+    let provider = payload.payment_provider.trim().to_lowercase();
+    if !state.payments.configured(&provider) {
+        return api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "payment_provider_not_configured",
+            "该支付方式尚未配置商户凭据",
+            false,
+            "contact_support",
+            None,
+        );
+    }
+    let key = headers
+        .get("idempotency-key")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default();
+    let order = match state.auth.create_topup(
+        &auth.user_id,
+        payload.amount,
+        &payload.currency,
+        &provider,
+        key,
+        payload.return_url.as_deref(),
+    ) {
+        Ok(order) => order,
+        Err(error) => return auth_failure(error),
+    };
+    if order.status == "pending" && order.checkout_url.is_none() {
+        let checkout = match state
+            .payments
+            .create_checkout(
+                &provider,
+                &order.id,
+                order.amount,
+                payload.return_url.as_deref(),
+            )
+            .await
+        {
+            Ok(checkout) => checkout,
+            Err(error) => {
+                return api_error(
+                    StatusCode::BAD_GATEWAY,
+                    "payment_order_failed",
+                    error,
+                    true,
+                    "retry",
+                    None,
+                )
+            }
+        };
+        if let Err(error) = state
+            .auth
+            .attach_checkout(&order.id, &auth.user_id, &checkout)
+        {
+            return auth_failure(error);
+        }
+    }
+    match state.auth.topup(&auth.user_id, &order.id) {
+        Ok(order) => (StatusCode::CREATED, Json(order)).into_response(),
+        Err(error) => auth_failure(error),
+    }
+}
+
+async fn list_topups(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let auth = match web_session::authenticate(&state.auth, &headers) {
+        Ok(Some(auth)) => auth,
+        Ok(None) => {
+            return api_error(
+                StatusCode::UNAUTHORIZED,
+                "authentication_required",
+                "请先登录后查看充值订单",
+                false,
+                "login",
+                None,
+            )
+        }
+        Err(error) => return auth_failure(error),
+    };
+    match state.auth.list_topups(&auth.user_id) {
+        Ok(orders) => Json(json!({"orders": orders})).into_response(),
+        Err(error) => auth_failure(error),
+    }
+}
+
+async fn get_topup(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(topup_id): Path<String>,
+) -> Response {
+    let auth = match web_session::authenticate(&state.auth, &headers) {
+        Ok(Some(auth)) => auth,
+        Ok(None) => {
+            return api_error(
+                StatusCode::UNAUTHORIZED,
+                "authentication_required",
+                "请先登录后查看充值订单",
+                false,
+                "login",
+                None,
+            )
+        }
+        Err(error) => return auth_failure(error),
+    };
+    match state.auth.topup(&auth.user_id, &topup_id) {
+        Ok(order) => Json(order).into_response(),
+        Err(error) => auth_failure(error),
+    }
+}
+
+async fn topup_checkout(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(topup_id): Path<String>,
+) -> Response {
+    let auth = match web_session::authenticate(&state.auth, &headers) {
+        Ok(Some(auth)) => auth,
+        Ok(None) => {
+            return api_error(
+                StatusCode::UNAUTHORIZED,
+                "authentication_required",
+                "请先登录后支付",
+                false,
+                "login",
+                None,
+            )
+        }
+        Err(error) => return auth_failure(error),
+    };
+    match state.auth.checkout_payload(&auth.user_id, &topup_id) {
+        Ok(Some((provider, payload))) if provider == "alipay" => {
+            let html = payload
+                .get("html")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            ([
+                ("cache-control", "no-store"),
+                ("content-security-policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action https://openapi.alipay.com https://openapi.alipaydev.com; base-uri 'none'"),
+            ], Html(html.to_string())).into_response()
+        }
+        Ok(Some((_, payload))) => Json(payload).into_response(),
+        Ok(None) => api_error(
+            StatusCode::NOT_FOUND,
+            "checkout_not_found",
+            "支付页面不存在",
+            false,
+            "none",
+            None,
+        ),
+        Err(error) => auth_failure(error),
+    }
+}
+
+async fn payment_webhook(
+    State(state): State<AppState>,
+    Path(provider): Path<String>,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    let notification = match provider.as_str() {
+        "wechat" => match state.payments.verify_wechat(&headers, &body) {
+            Ok(notification) => notification,
+            Err(error) => {
+                return api_error(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_payment_callback",
+                    error,
+                    false,
+                    "retry",
+                    None,
+                )
+            }
+        },
+        "alipay" => match state.payments.verify_alipay(&body).await {
+            Ok(notification) => notification,
+            Err(error) => {
+                return api_error(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_payment_callback",
+                    error,
+                    false,
+                    "retry",
+                    None,
+                )
+            }
+        },
+        _ => {
+            return api_error(
+                StatusCode::NOT_FOUND,
+                "unsupported_payment_provider",
+                "不支持的支付方式",
+                false,
+                "none",
+                None,
+            )
+        }
+    };
+    match state.auth.credit_topup(
+        &provider,
+        &notification.event_id,
+        &notification.order_id,
+        notification.provider_order_id.as_deref(),
+        notification.amount,
+        &notification.currency,
+    ) {
+        Ok(settlement) => {
+            info!(
+                order_id = %settlement.order_id,
+                already_processed = settlement.already_processed,
+                provider = %provider,
+                "payment callback credited top-up"
+            );
+            if provider == "alipay" {
+                (StatusCode::OK, "success").into_response()
+            } else {
+                (
+                    StatusCode::OK,
+                    Json(json!({"code":"SUCCESS","message":"成功"})),
+                )
+                    .into_response()
+            }
+        }
+        Err(error) => auth_failure(error),
+    }
+}
+
 fn auth_failure(error: AuthError) -> Response {
     api_error(
         error.status,
@@ -485,17 +885,81 @@ fn auth_failure(error: AuthError) -> Response {
     )
 }
 
+async fn challenge_auth(
+    State(state): State<AppState>,
+    Json(payload): Json<ChallengeRequest>,
+) -> Response {
+    if payload.channel != "email" || payload.purpose != "register" {
+        return auth_failure(AuthError {
+            status: StatusCode::BAD_REQUEST,
+            code: "invalid_request",
+            message: "仅支持邮箱注册验证码".into(),
+            action: "none",
+        });
+    }
+    match state.auth.request_code(&payload.address).await {
+        Ok(challenge) => (StatusCode::ACCEPTED, Json(challenge)).into_response(),
+        Err(error) => auth_failure(error),
+    }
+}
+
+async fn ensure_new_api_binding(
+    state: &AppState,
+    tokens: &auth::AuthTokens,
+) -> Result<(), AuthError> {
+    if !state.new_api_use_balance {
+        return Ok(());
+    }
+    let Some(client) = state.new_api.as_ref() else {
+        return Err(AuthError {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            code: "new_api_unavailable",
+            message: "New API 账户服务尚未配置".into(),
+            action: "retry",
+        });
+    };
+    client
+        .ensure_binding(&state.auth, &tokens.account.id, &tokens.account.email)
+        .await
+        .map(|_| ())
+}
+
 async fn register_auth(
     State(state): State<AppState>,
-    Json(payload): Json<AuthCredentials>,
+    headers: HeaderMap,
+    Json(payload): Json<RegisterRequest>,
 ) -> Response {
+    if payload.challenge_id.is_some() || payload.code.is_some() {
+        let (Some(id), Some(code)) = (payload.challenge_id, payload.code) else {
+            return auth_failure(AuthError {
+                status: StatusCode::BAD_REQUEST,
+                code: "invalid_request",
+                message: "请获取并填写邮箱验证码".into(),
+                action: "request_new_code",
+            });
+        };
+        return match state
+            .auth
+            .register_verified(&payload.email, &payload.password, &id, &code)
+        {
+            Ok(tokens) => match ensure_new_api_binding(&state, &tokens).await {
+                Ok(()) => web_session::signed_in(&headers, StatusCode::CREATED, tokens),
+                Err(error) => auth_failure(error),
+            },
+            Err(error) => auth_failure(error),
+        };
+    }
+    // Older desktop versions request a verification link instead of a code.
     let registration = match state.auth.register(&payload.email, &payload.password) {
         Ok(registration) => registration,
         Err(error) => return auth_failure(error),
     };
     match registration {
         RegistrationResult::Immediate(tokens) => {
-            (StatusCode::CREATED, Json(tokens)).into_response()
+            match ensure_new_api_binding(&state, &tokens).await {
+                Ok(()) => web_session::signed_in(&headers, StatusCode::CREATED, tokens),
+                Err(error) => auth_failure(error),
+            }
         }
         RegistrationResult::Pending(pending) => {
             if let Err(error) = state
@@ -511,27 +975,107 @@ async fn register_auth(
     }
 }
 
+fn confirmation_page(result: &Result<String, AuthError>) -> Html<String> {
+    // Only static text goes into the template. Keep the email and token out of the page.
+    let (title, message) = match result {
+        Ok(_) => (
+            "邮箱已确认",
+            "你的 Quick Ask 账户已激活。现在可以使用注册时的邮箱和密码登录。",
+        ),
+        Err(e) if e.code == "confirmation_token_expired" => (
+            "确认链接已过期",
+            "确认链接的有效期为 24 小时。请联系 admin@quickask.app 获取帮助。",
+        ),
+        Err(e) if e.code == "invalid_confirmation_token" => (
+            "链接无效或已使用",
+            "如果你已确认邮箱，可以直接登录。否则，请打开确认邮件中的完整链接。",
+        ),
+        Err(_) => ("暂时无法确认邮箱", "请稍后重新打开邮件中的确认链接。"),
+    };
+    let (state, icon) = if result.is_ok() {
+        ("success", "M76 62l5 5 9-10")
+    } else {
+        ("warning", "M83 55v8m0 5v.1")
+    };
+    Html(
+        include_str!("confirmation.html")
+            .replace("{{title}}", title)
+            .replace("{{message}}", message)
+            .replace("{{state}}", state)
+            .replace("{{icon}}", icon),
+    )
+}
+
 async fn confirm_auth(
     State(state): State<AppState>,
-    Query(query): Query<ConfirmQuery>,
+    headers: HeaderMap,
+    query: Result<Query<ConfirmQuery>, axum::extract::rejection::QueryRejection>,
 ) -> Response {
-    match state.auth.confirm_email(&query.token) {
-        Ok(email) => Json(json!({
-            "ok": true,
-            "email": email,
-            "message": "邮箱已确认，请返回 Quick Ask 登录"
-        }))
-        .into_response(),
-        Err(error) => auth_failure(error),
-    }
+    let result = match query {
+        Ok(Query(q)) if !q.token.is_empty() => state.auth.confirm_email(&q.token),
+        _ => Err(AuthError {
+            status: StatusCode::BAD_REQUEST,
+            code: "invalid_confirmation_token",
+            message: "确认链接不完整".into(),
+            action: "request_new_link",
+        }),
+    };
+    confirmation_response(&headers, result)
+}
+
+fn confirmation_response(headers: &HeaderMap, result: Result<String, AuthError>) -> Response {
+    let html = headers
+        .get_all("accept")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .any(|item| {
+            let mut parts = item.split(';');
+            parts
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .eq_ignore_ascii_case("text/html")
+                && !parts.any(|p| {
+                    p.trim()
+                        .strip_prefix("q=")
+                        .and_then(|q| q.parse::<f32>().ok())
+                        == Some(0.0)
+                })
+        });
+    let response = if html {
+        let status = result.as_ref().err().map_or(StatusCode::OK, |e| e.status);
+        (status, confirmation_page(&result)).into_response()
+    } else {
+        match result {
+            Ok(email) => Json(json!({
+                "ok": true,
+                "email": email,
+                "message": "邮箱已确认，请返回 Quick Ask 登录"
+            }))
+            .into_response(),
+            Err(error) => auth_failure(error),
+        }
+    };
+    ([
+        ("cache-control", "no-store"),
+        ("referrer-policy", "no-referrer"),
+        ("vary", "Accept"),
+        ("x-robots-tag", "noindex, nofollow"),
+        ("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"),
+    ], response).into_response()
 }
 
 async fn login_auth(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(payload): Json<AuthCredentials>,
 ) -> Response {
     match state.auth.login(&payload.email, &payload.password) {
-        Ok(tokens) => (StatusCode::OK, Json(tokens)).into_response(),
+        Ok(tokens) => match ensure_new_api_binding(&state, &tokens).await {
+            Ok(()) => web_session::signed_in(&headers, StatusCode::OK, tokens),
+            Err(error) => auth_failure(error),
+        },
         Err(error) => auth_failure(error),
     }
 }
@@ -547,6 +1091,9 @@ async fn refresh_auth(
 }
 
 async fn logout_auth(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if web_session::requested(&headers) {
+        return web_session::logout(&state.auth, &headers);
+    }
     let auth = match state.auth.authenticate(&headers) {
         Ok(Some(auth)) => auth,
         Ok(None) => return StatusCode::NO_CONTENT.into_response(),
@@ -561,7 +1108,7 @@ async fn create_api_key(
     headers: HeaderMap,
     Json(payload): Json<ApiKeyCreateRequest>,
 ) -> Response {
-    let auth = match state.auth.authenticate(&headers) {
+    let auth = match web_session::authenticate(&state.auth, &headers) {
         Ok(Some(auth)) => auth,
         Ok(None) => {
             return api_error(
@@ -585,12 +1132,31 @@ async fn create_api_key(
             None,
         );
     }
-    match state.auth.create_api_key(
-        &auth,
-        payload.name.as_deref().unwrap_or("Quick Ask Desktop"),
-        &payload.scopes,
-        payload.expires_at.as_deref(),
-    ) {
+    let created = if state.new_api_use_balance {
+        let Some((_, token)) = state.auth.get_new_api_binding(&auth.user_id).ok().flatten() else {
+            return auth_failure(AuthError {
+                status: StatusCode::SERVICE_UNAVAILABLE,
+                code: "new_api_unavailable",
+                message: "用户的 New API 账户尚未完成同步".into(),
+                action: "retry",
+            });
+        };
+        state.auth.create_api_key_with_secret(
+            &auth,
+            payload.name.as_deref().unwrap_or("Quick Ask Desktop"),
+            &payload.scopes,
+            payload.expires_at.as_deref(),
+            &token,
+        )
+    } else {
+        state.auth.create_api_key(
+            &auth,
+            payload.name.as_deref().unwrap_or("Quick Ask Desktop"),
+            &payload.scopes,
+            payload.expires_at.as_deref(),
+        )
+    };
+    match created {
         Ok(created) => (
             StatusCode::CREATED,
             Json(json!({"key": created.summary, "secret": created.secret})),
@@ -601,7 +1167,7 @@ async fn create_api_key(
 }
 
 async fn list_api_keys(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let auth = match state.auth.authenticate(&headers) {
+    let auth = match web_session::authenticate(&state.auth, &headers) {
         Ok(Some(auth)) => auth,
         Ok(None) => {
             return api_error(
@@ -636,7 +1202,7 @@ async fn revoke_api_key(
     headers: HeaderMap,
     Path(key_id): Path<String>,
 ) -> Response {
-    let auth = match state.auth.authenticate(&headers) {
+    let auth = match web_session::authenticate(&state.auth, &headers) {
         Ok(Some(auth)) => auth,
         Ok(None) => {
             return api_error(
@@ -674,8 +1240,26 @@ async fn revoke_api_key(
     }
 }
 
+// The public selector only exposes enabled model capabilities, never routing or pricing.
+async fn public_catalog(State(state): State<AppState>) -> Json<Value> {
+    let models: Vec<_> = state
+        .catalog
+        .public_models()
+        .into_iter()
+        .filter(|m| m.enabled)
+        .map(|m| {
+            json!({
+                "id":m.id, "name":m.name, "supports_images":m.supports_images,
+                "description":m.description,
+                "max_input_tokens":m.max_input_tokens, "max_output_tokens":m.max_output_tokens
+            })
+        })
+        .collect();
+    Json(json!({"models": models}))
+}
+
 async fn list_models(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let auth = match state.auth.authenticate(&headers) {
+    let auth = match web_session::authenticate(&state.auth, &headers) {
         Ok(auth) => auth,
         Err(error) => return auth_failure(error),
     };
@@ -822,6 +1406,21 @@ async fn create_quick_ask(
         }
     }
     let request_id = format!("req_{}", Uuid::new_v4().simple());
+    let reserved_amount = if state.new_api_use_balance {
+        0
+    } else {
+        estimate_request_charge(&model, &payload)
+    };
+    if auth.is_some() && !state.new_api_use_balance {
+        if let Err(error) = state.auth.reserve_request(
+            auth.as_ref().expect("checked above").user_id.as_str(),
+            &request_id,
+            reserved_amount,
+            &model.currency,
+        ) {
+            return auth_failure(error);
+        }
+    }
     let now = Utc::now();
     let expires_at = now + state.ttl;
     let (events, _) = broadcast::channel(128);
@@ -849,8 +1448,12 @@ async fn create_quick_ask(
                 output_tokens: 0,
                 image_tokens: None,
                 billed_amount: 0,
-                currency: "CNY",
+                currency: model.currency.clone(),
             },
+            input_token_price: model.input_token_price,
+            output_token_price: model.output_token_price,
+            price_multiplier: model.multiplier,
+            reserved_amount,
             next_event_id: 0,
             events_cache: Vec::new(),
             cancel_requested: false,
@@ -871,12 +1474,39 @@ async fn create_quick_ask(
         status: RequestStatus::Queued,
         created_at: now,
         reconnect_until: expires_at,
-        reserved_amount: 0,
+        reserved_amount,
     };
     let request_id_for_task = request_id.clone();
     tokio::spawn(async move {
-        if run_generation(state, entry).await.is_err() {
+        let store = state.auth.clone();
+        if run_generation(state, entry.clone()).await.is_err() {
             error!(request_id = %request_id_for_task, "generation failed");
+        }
+        // The client may have purged the transient entry already. Use the resolved
+        // public model ID, never the original request or the upstream model name.
+        if let Some(owner) = &entry.owner_user_id {
+            let (status, finish, usage) = {
+                let data = entry.inner.lock().await;
+                (
+                    data.status,
+                    data.finished_at.unwrap_or_else(Utc::now),
+                    data.usage.clone(),
+                )
+            };
+            if store
+                .record_usage(
+                    owner,
+                    &entry.id,
+                    &model.id,
+                    entry.created_at,
+                    finish,
+                    status,
+                    &usage,
+                )
+                .is_err()
+            {
+                error!(request_id = %entry.id, "failed to save usage metadata");
+            }
         }
     });
     (StatusCode::ACCEPTED, Json(accepted)).into_response()
@@ -925,6 +1555,7 @@ async fn heartbeat(
         );
     };
     if Utc::now() >= entry.expires_at {
+        settle_or_release_billing(&state, &entry, None).await;
         purge_entry(&entry, ContentStatus::Expired).await;
         return api_error(
             StatusCode::GONE,
@@ -1027,6 +1658,7 @@ async fn close_quick_ask(
         data.content_status = ContentStatus::Deleting;
     }
     purge_entry(&entry, ContentStatus::Deleted).await;
+    settle_or_release_billing(&state, &entry, None).await;
     let data = entry.inner.lock().await;
     (StatusCode::OK, Json(status_value(&entry, &data))).into_response()
 }
@@ -1123,21 +1755,27 @@ async fn stream_events(
 }
 
 async fn run_generation(state: AppState, entry: Arc<RequestEntry>) -> Result<(), ProviderError> {
-    {
+    let started = {
         let mut data = entry.inner.lock().await;
         if data.close_requested
             || data.cancel_requested
             || data.content_status != ContentStatus::Available
         {
-            return Ok(());
+            false
+        } else {
+            data.status = RequestStatus::Running;
+            let _ = emit_locked(
+                &entry,
+                &mut data,
+                "running",
+                json!({"request_id": entry.id, "status": "running"}),
+            );
+            true
         }
-        data.status = RequestStatus::Running;
-        let _ = emit_locked(
-            &entry,
-            &mut data,
-            "running",
-            json!({"request_id": entry.id, "status": "running"}),
-        );
+    };
+    if !started {
+        settle_or_release_billing(&state, &entry, None).await;
+        return Ok(());
     }
     let snapshot = {
         let data = entry.inner.lock().await;
@@ -1152,6 +1790,15 @@ async fn run_generation(state: AppState, entry: Arc<RequestEntry>) -> Result<(),
             max_output_tokens: data.max_output_tokens,
         }
     };
+    let user_api_key = if state.new_api_use_balance {
+        entry
+            .owner_user_id
+            .as_deref()
+            .and_then(|user_id| state.auth.get_new_api_binding(user_id).ok().flatten())
+            .map(|(_, token)| token)
+    } else {
+        None
+    };
     let result = if snapshot.provider != "deepseek" {
         Err(ProviderError::new(
             "provider_unavailable",
@@ -1159,8 +1806,15 @@ async fn run_generation(state: AppState, entry: Arc<RequestEntry>) -> Result<(),
             true,
             "choose_model",
         ))
-    } else if state.mock || state.provider.api_key.is_none() {
-        if !state.mock && state.provider.api_key.is_none() {
+    } else if state.new_api_use_balance && user_api_key.is_none() {
+        Err(ProviderError::new(
+            "new_api_unavailable",
+            "用户的 New API 账户尚未完成同步",
+            true,
+            "retry",
+        ))
+    } else if state.mock || !state.provider.is_configured() {
+        if !state.mock && !state.provider.is_configured() {
             Err(ProviderError::new(
                 "provider_auth_failed",
                 "DeepSeek API 密钥未配置",
@@ -1171,45 +1825,59 @@ async fn run_generation(state: AppState, entry: Arc<RequestEntry>) -> Result<(),
             mock_stream(entry.clone()).await
         }
     } else {
-        state.provider.stream_chat(snapshot, entry.clone()).await
+        state
+            .provider
+            .stream_chat(snapshot, entry.clone(), user_api_key.as_deref())
+            .await
     };
     if let Err(error) = result {
+        {
+            let mut data = entry.inner.lock().await;
+            if data.content_status == ContentStatus::Available && !data.close_requested {
+                data.status = RequestStatus::Failed;
+                data.finished_at = Some(Utc::now());
+                data.error = Some(ErrorBody {
+                    code: error.code.into(),
+                    message: error.message.clone(),
+                    request_id: Some(entry.id.clone()),
+                    retryable: error.retryable,
+                    action: error.action.into(),
+                });
+                let error_body = data.error.clone();
+                let _ = emit_locked(
+                    &entry,
+                    &mut data,
+                    "failed",
+                    json!({"request_id": entry.id, "status": "failed", "error": error_body}),
+                );
+            }
+        }
+        settle_or_release_billing(&state, &entry, None).await;
+        return Ok(());
+    }
+    let charge = {
         let mut data = entry.inner.lock().await;
-        if data.content_status == ContentStatus::Available && !data.close_requested {
-            data.status = RequestStatus::Failed;
+        if data.content_status == ContentStatus::Available
+            && !data.close_requested
+            && data.status != RequestStatus::Cancelled
+        {
+            data.status = RequestStatus::Completed;
             data.finished_at = Some(Utc::now());
-            data.error = Some(ErrorBody {
-                code: error.code.into(),
-                message: error.message.clone(),
-                request_id: Some(entry.id.clone()),
-                retryable: error.retryable,
-                action: error.action.into(),
-            });
-            let error_body = data.error.clone();
+            let charge = usage_charge(&data).min(data.reserved_amount);
+            data.usage.billed_amount = charge;
+            let usage = data.usage.clone();
             let _ = emit_locked(
                 &entry,
                 &mut data,
-                "failed",
-                json!({"request_id": entry.id, "status": "failed", "error": error_body}),
+                "completed",
+                json!({"request_id": entry.id, "status": "completed", "usage": usage}),
             );
+            Some(charge)
+        } else {
+            None
         }
-        return Ok(());
-    }
-    let mut data = entry.inner.lock().await;
-    if data.content_status == ContentStatus::Available
-        && !data.close_requested
-        && data.status != RequestStatus::Cancelled
-    {
-        data.status = RequestStatus::Completed;
-        data.finished_at = Some(Utc::now());
-        let usage = data.usage.clone();
-        let _ = emit_locked(
-            &entry,
-            &mut data,
-            "completed",
-            json!({"request_id": entry.id, "status": "completed", "usage": usage}),
-        );
-    }
+    };
+    settle_or_release_billing(&state, &entry, charge).await;
     Ok(())
 }
 
@@ -1226,21 +1894,48 @@ struct ProviderRequest {
 }
 
 impl DeepSeekProvider {
+    fn is_configured(&self) -> bool {
+        self.new_api_base_url.is_some() && self.new_api_api_key.is_some() || self.api_key.is_some()
+    }
+
     async fn stream_chat(
         &self,
         request: ProviderRequest,
         entry: Arc<RequestEntry>,
+        user_api_key: Option<&str>,
     ) -> Result<(), ProviderError> {
         let messages = build_messages(&request);
+        let use_new_api = user_api_key.is_some() && self.new_api_base_url.is_some()
+            || self.new_api_base_url.is_some() && self.new_api_api_key.is_some();
+        let base_url = if use_new_api {
+            self.new_api_base_url.as_deref().unwrap_or(&self.base_url)
+        } else {
+            self.base_url.as_str()
+        };
+        let model = if use_new_api {
+            self.new_api_model
+                .as_deref()
+                .filter(|value| !value.trim().is_empty())
+                .unwrap_or(request.model.as_str())
+        } else {
+            request.model.as_str()
+        };
         let body = json!({
-            "model": request.model,
+            "model": model,
             "messages": messages,
             "stream": true,
             "max_tokens": request.max_output_tokens,
             "stream_options": {"include_usage": true},
         });
-        let url = format!("{}/chat/completions", self.base_url.trim_end_matches('/'));
-        let api_key = self.api_key.as_ref().ok_or_else(|| {
+        let url = format!("{}/chat/completions", base_url.trim_end_matches('/'));
+        let api_key = if let Some(user_api_key) = user_api_key {
+            Some(user_api_key)
+        } else if use_new_api {
+            self.new_api_api_key.as_deref()
+        } else {
+            self.api_key.as_deref()
+        }
+        .ok_or_else(|| {
             ProviderError::new(
                 "provider_auth_failed",
                 "DeepSeek API 密钥未配置",
@@ -1519,10 +2214,17 @@ async fn purge_entry(entry: &Arc<RequestEntry>, content_status: ContentStatus) {
 
 fn spawn_cleanup(state: AppState) {
     tokio::spawn(async move {
-        let interval_seconds = std::cmp::min(60, std::cmp::max(1, state.ttl.num_seconds() / 10));
+        let interval_seconds = (state.ttl.num_seconds() / 10).clamp(1, 60);
+        let mut next_usage_cleanup = Utc::now();
         let mut ticker = time::interval(Duration::from_secs(interval_seconds as u64));
         loop {
             ticker.tick().await;
+            if Utc::now() >= next_usage_cleanup {
+                if state.auth.purge_usage().is_err() {
+                    error!("failed to expire usage metadata");
+                }
+                next_usage_cleanup = Utc::now() + ChronoDuration::hours(1);
+            }
             let entries: Vec<_> = state.requests.read().await.values().cloned().collect();
             for entry in entries {
                 if Utc::now() >= entry.expires_at {
@@ -1538,6 +2240,7 @@ fn spawn_cleanup(state: AppState) {
                             json!({"request_id": entry.id, "status": "timeout"}),
                         );
                         drop(data);
+                        settle_or_release_billing(&state, &entry, None).await;
                         purge_entry(&entry, ContentStatus::Expired).await;
                     }
                 }
@@ -1606,6 +2309,49 @@ fn truncate(value: &str, max: usize) -> String {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn confirmation_links_render_once_without_leaking_account_data() {
+        let auth = AuthStore::open(":memory:", true, true, None).unwrap();
+        let email = "user@example.com";
+        let RegistrationResult::Pending(pending) = auth.register(email, "Example123!").unwrap()
+        else {
+            panic!("expected pending registration");
+        };
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "accept",
+            HeaderValue::from_static("text/html,application/xhtml+xml,*/*;q=0.8"),
+        );
+        for (expected, title) in [
+            (StatusCode::OK, "邮箱已确认"),
+            (StatusCode::BAD_REQUEST, "链接无效或已使用"),
+        ] {
+            let response =
+                confirmation_response(&headers, auth.confirm_email(&pending.confirmation_token));
+            assert_eq!(response.status(), expected);
+            assert_eq!(response.headers()["referrer-policy"], "no-referrer");
+            assert_eq!(response.headers()["cache-control"], "no-store");
+            let bytes = axum::body::to_bytes(response.into_body(), 16384)
+                .await
+                .unwrap();
+            let html = std::str::from_utf8(&bytes).unwrap();
+            assert!(html.contains(title));
+            assert!(html.contains("https://quickask.app/#register"));
+            assert!(html.contains("https://quickask.app/#login"));
+            assert!(!html.contains(email) && !html.contains(&pending.confirmation_token));
+        }
+    }
+
+    #[test]
+    fn confirmation_keeps_json_for_api_clients() {
+        for accept in ["application/json", "*/*", "text/html;q=0,application/json"] {
+            let mut headers = HeaderMap::new();
+            headers.insert("accept", HeaderValue::from_static(accept));
+            let response = confirmation_response(&headers, Ok("user@example.com".into()));
+            assert_eq!(response.headers()["content-type"], "application/json");
+        }
+    }
+
     #[test]
     fn builds_text_and_image_context_for_deepseek() {
         let request = ProviderRequest {
@@ -1664,5 +2410,25 @@ mod tests {
     #[test]
     fn ignores_provider_chunks_without_usage() {
         assert_eq!(parse_usage(&json!({"choices": []})), None);
+    }
+
+    #[test]
+    fn model_metadata_keeps_legacy_catalogs_compatible() {
+        let model: ModelDefinition = serde_json::from_value(json!({
+            "id": "deepseek-flash",
+            "name": "DeepSeek",
+            "provider": "deepseek",
+            "upstream_model": "deepseek-flash",
+            "enabled": true,
+            "supports_images": true,
+            "max_input_tokens": 64000,
+            "max_output_tokens": 32768,
+            "input_token_price": 0,
+            "output_token_price": 0
+        }))
+        .unwrap();
+        assert_eq!(model.currency, "CNY");
+        assert_eq!(model.multiplier, 1.0);
+        assert!(model.description.is_empty());
     }
 }

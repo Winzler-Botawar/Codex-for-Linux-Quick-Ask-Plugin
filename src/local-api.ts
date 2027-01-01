@@ -57,6 +57,7 @@ export type RelayAuth = string | undefined;
 export type RelayModel = {
   id: string;
   name: string;
+  description?: string;
   provider: string;
   enabled: boolean;
   supports_images: boolean;
@@ -64,6 +65,8 @@ export type RelayModel = {
   max_output_tokens?: number;
   input_token_price?: number;
   output_token_price?: number;
+  currency?: string;
+  multiplier?: number;
 };
 
 export type RelayModelsResponse = {

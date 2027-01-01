@@ -19,6 +19,10 @@ use std::{
 };
 use uuid::Uuid;
 
+pub mod billing;
+mod registration;
+pub mod usage;
+
 const ACCESS_TTL_MINUTES: i64 = 15;
 const REFRESH_TTL_DAYS: i64 = 30;
 const EMAIL_CONFIRM_TTL_HOURS: i64 = 24;
@@ -26,6 +30,7 @@ const EMAIL_CONFIRM_TTL_HOURS: i64 = 24;
 #[derive(Clone)]
 pub struct AuthStore {
     conn: Arc<Mutex<Connection>>,
+    registrations: Arc<Mutex<registration::Registrations>>,
     pub required: bool,
     pub email_confirmation_required: bool,
     mailer: Option<EmailSender>,
@@ -72,23 +77,26 @@ impl EmailSender {
         }))
     }
 
-    async fn send_confirmation(&self, email: &str, token: &str) -> Result<(), String> {
+    async fn send(&self, email: &str, subject: &str, body: String) -> Result<(), String> {
         let to = email
-            .parse::<Mailbox>()
+            .parse::<lettre::Address>()
+            .map(|address| Mailbox::new(None, address))
             .map_err(|error| format!("收件地址无效: {error}"))?;
-        let link = format!("{}/v1/auth/confirm?token={}", self.public_base_url, token);
         let message = Message::builder()
             .from(self.from.clone())
             .to(to)
-            .subject("确认你的 Quick Ask 账户")
+            .subject(subject)
             .header(ContentType::TEXT_PLAIN)
-            .body(format!("你好，\n\n请打开下面的链接确认 Quick Ask 账户邮箱。\n\n{link}\n\n链接 24 小时内有效。如果这不是你的操作，可以忽略此邮件。\n"))
+            .body(body)
             .map_err(|error| format!("确认邮件生成失败: {error}"))?;
-        self.transport
-            .send(message)
-            .await
-            .map(|_| ())
-            .map_err(|error| format!("确认邮件发送失败: {error}"))
+        tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            self.transport.send(message),
+        )
+        .await
+        .map_err(|_| "确认邮件发送超时".to_string())?
+        .map(|_| ())
+        .map_err(|error| format!("确认邮件发送失败: {error}"))
     }
 }
 
@@ -230,9 +238,17 @@ impl AuthStore {
             );
             CREATE INDEX IF NOT EXISTS sessions_access_idx ON sessions(access_hash);
             CREATE INDEX IF NOT EXISTS api_keys_secret_idx ON api_keys(secret_hash);
+            CREATE TABLE IF NOT EXISTS new_api_bindings (
+              user_id TEXT PRIMARY KEY REFERENCES users(id),
+              new_api_user_id INTEGER NOT NULL,
+              token TEXT NOT NULL,
+              created_at TEXT NOT NULL
+            );
             "#,
         )
         .map_err(|e| e.to_string())?;
+        usage::init(&conn).map_err(|e| e.to_string())?;
+        billing::init(&conn).map_err(|e| e.to_string())?;
         for statement in [
             "ALTER TABLE users ADD COLUMN email_verified_at TEXT",
             "ALTER TABLE users ADD COLUMN confirmation_hash TEXT",
@@ -249,6 +265,7 @@ impl AuthStore {
         );
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
+            registrations: Default::default(),
             required,
             email_confirmation_required,
             mailer,
@@ -403,7 +420,18 @@ impl AuthStore {
     }
 
     pub async fn send_confirmation(&self, email: &str, token: &str) -> Result<(), AuthError> {
-        let Some(mailer) = self.mailer.clone() else {
+        self.reserve_mail(email)?;
+        let base = self
+            .mailer
+            .as_ref()
+            .map(|m| m.public_base_url.as_str())
+            .unwrap_or_default();
+        let link = format!("{base}/v1/auth/confirm?token={token}");
+        self.send_email(email, "确认你的 Quick Ask 账户", format!("你好，\n\n请打开下面的链接确认 Quick Ask 账户邮箱。\n\n{link}\n\n链接 24 小时内有效。如果这不是你的操作，可以忽略此邮件。\n")).await
+    }
+
+    async fn send_email(&self, email: &str, subject: &str, body: String) -> Result<(), AuthError> {
+        let Some(mailer) = &self.mailer else {
             return Err(AuthError {
                 status: StatusCode::SERVICE_UNAVAILABLE,
                 code: "email_delivery_unavailable",
@@ -412,7 +440,7 @@ impl AuthStore {
             });
         };
         mailer
-            .send_confirmation(email, token)
+            .send(email, subject, body)
             .await
             .map_err(|_| AuthError {
                 status: StatusCode::SERVICE_UNAVAILABLE,
@@ -528,6 +556,68 @@ impl AuthStore {
         issue_tokens(&conn, id, email, &status)
     }
 
+    // Web sessions use the original refresh expiry. Reloads never rotate tokens or
+    // create another session, so multiple tabs can share a single login.
+    pub fn web_session(
+        &self,
+        token: &str,
+    ) -> Result<Option<(AccountSummary, AuthContext)>, AuthError> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| AuthError::bad("auth_unavailable", "认证服务暂时不可用", "retry"))?;
+        let row = conn
+            .query_row(
+                "SELECT s.id, s.refresh_expires_at, u.id, u.email, u.status
+             FROM sessions s JOIN users u ON u.id = s.user_id
+             WHERE s.refresh_hash = ?1 AND s.revoked_at IS NULL",
+                params![hash_secret(token)],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        AccountSummary {
+                            id: r.get(2)?,
+                            email: r.get(3)?,
+                            status: r.get(4)?,
+                        },
+                    ))
+                },
+            )
+            .optional()
+            .map_err(db_auth)?;
+        let Some((session_id, expires, account)) = row else {
+            return Ok(None);
+        };
+        if expires
+            .parse::<chrono::DateTime<Utc>>()
+            .ok()
+            .is_none_or(|expiry| expiry <= Utc::now())
+        {
+            return Ok(None);
+        }
+        check_status(&account.status)?;
+        let context = AuthContext {
+            user_id: account.id.clone(),
+            session_id: Some(session_id),
+            scopes: None,
+        };
+        Ok(Some((account, context)))
+    }
+
+    pub fn end_web_session(&self, token: &str) -> Result<(), AuthError> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| AuthError::bad("auth_unavailable", "认证服务暂时不可用", "retry"))?;
+        conn.execute(
+            "UPDATE sessions SET revoked_at = ?1 WHERE refresh_hash = ?2 AND revoked_at IS NULL",
+            params![Utc::now().to_rfc3339(), hash_secret(token)],
+        )
+        .map_err(db_auth)?;
+        Ok(())
+    }
+
     pub fn refresh(&self, refresh_token: &str) -> Result<AuthTokens, AuthError> {
         let hash = hash_secret(refresh_token);
         let conn = self
@@ -589,12 +679,66 @@ impl AuthStore {
         }
     }
 
+    pub fn get_new_api_binding(&self, user_id: &str) -> Result<Option<(i64, String)>, AuthError> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| AuthError::bad("auth_unavailable", "认证服务暂时不可用", "retry"))?;
+        conn.query_row(
+            "SELECT new_api_user_id, token FROM new_api_bindings WHERE user_id = ?1",
+            params![user_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(db_auth)
+    }
+
+    pub fn save_new_api_binding(
+        &self,
+        user_id: &str,
+        new_api_user_id: i64,
+        token: &str,
+    ) -> Result<(), AuthError> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| AuthError::bad("auth_unavailable", "认证服务暂时不可用", "retry"))?;
+        conn.execute(
+            "INSERT INTO new_api_bindings(user_id,new_api_user_id,token,created_at) VALUES(?1,?2,?3,?4) ON CONFLICT(user_id) DO UPDATE SET new_api_user_id=excluded.new_api_user_id, token=excluded.token",
+            params![user_id, new_api_user_id, token, Utc::now().to_rfc3339()],
+        )
+        .map(|_| ())
+        .map_err(db_auth)
+    }
+
     pub fn create_api_key(
         &self,
         auth: &AuthContext,
         name: &str,
         requested_scopes: &[String],
         expires_at: Option<&str>,
+    ) -> Result<CreatedApiKey, AuthError> {
+        self.create_api_key_inner(auth, name, requested_scopes, expires_at, None)
+    }
+
+    pub fn create_api_key_with_secret(
+        &self,
+        auth: &AuthContext,
+        name: &str,
+        requested_scopes: &[String],
+        expires_at: Option<&str>,
+        secret: &str,
+    ) -> Result<CreatedApiKey, AuthError> {
+        self.create_api_key_inner(auth, name, requested_scopes, expires_at, Some(secret))
+    }
+
+    fn create_api_key_inner(
+        &self,
+        auth: &AuthContext,
+        name: &str,
+        requested_scopes: &[String],
+        expires_at: Option<&str>,
+        secret_override: Option<&str>,
     ) -> Result<CreatedApiKey, AuthError> {
         let name = if name.trim().is_empty() {
             "Quick Ask Desktop"
@@ -635,7 +779,10 @@ impl AuthStore {
                 Ok::<String, AuthError>(parsed.to_rfc3339())
             })
             .transpose()?;
-        let secret = random_token("qak_live_");
+        let secret = secret_override
+            .filter(|value| !value.trim().is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| random_token("qak_live_"));
         let prefix = secret.chars().take(18).collect::<String>();
         let summary = ApiKeySummary {
             id: format!("key_{}", Uuid::new_v4().simple()),

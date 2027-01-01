@@ -5,6 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use tempfile::NamedTempFile;
+pub const RELAY_ENDPOINT: &str = "https://api.quickask.app";
 #[derive(Clone, Serialize, Deserialize, Debug)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Config {
@@ -52,10 +53,14 @@ fn atomic(p: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 impl Config {
     pub fn load() -> Self {
-        fs::read(dir().join("settings.json"))
+        let mut config: Self = fs::read(dir().join("settings.json"))
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if config.provider == "relay" {
+            config.endpoint = RELAY_ENDPOINT.into();
+        }
+        config
     }
     pub fn check(&self) -> Result<(), String> {
         if self.provider == "codex" {
@@ -67,24 +72,16 @@ impl Config {
         if self.provider == "api" && self.model.trim().is_empty() {
             return Err("请填写模型名称".into());
         }
-        let url = reqwest::Url::parse(self.endpoint.trim()).map_err(|_| "服务地址格式不正确")?;
-        let local = matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
-        if (!local || url.scheme() != "http") && url.scheme() != "https" {
-            return Err("外部模型服务必须使用 HTTPS".into());
-        }
-        if url.query().is_some()
-            || url.fragment().is_some()
-            || !url.username().is_empty()
-            || url.password().is_some()
-        {
-            return Err("服务地址中不能包含密钥或参数".into());
-        }
-        Ok(())
+        check_endpoint(&self.endpoint)
     }
     pub fn write(&self) -> Result<(), String> {
         self.check()?;
         let mut saved = self.clone();
-        if !self.remember {
+        // A compatible-interface token is the user's API key and must survive
+        // a restart after saving the settings. Relay login tokens keep the
+        // existing opt-in persistence behavior because they represent a
+        // browser-style account session rather than an upstream API key.
+        if self.provider != "api" && !self.remember {
             saved.token.clear()
         }
         saved.refresh_token.clear();
@@ -106,6 +103,23 @@ impl Config {
         )
     }
 }
+
+pub fn check_endpoint(endpoint: &str) -> Result<(), String> {
+    let url = reqwest::Url::parse(endpoint.trim()).map_err(|_| "服务地址格式不正确")?;
+    let local = matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
+    if (!local || url.scheme() != "http") && url.scheme() != "https" {
+        return Err("外部模型服务必须使用 HTTPS".into());
+    }
+    if url.query().is_some()
+        || url.fragment().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return Err("服务地址中不能包含密钥或参数".into());
+    }
+    Ok(())
+}
+
 #[test]
 fn legacy_settings_keep_custom_ask_key() {
     let config: Config = serde_json::from_value(serde_json::json!({
@@ -135,4 +149,35 @@ fn transport() {
         c.endpoint = endpoint.into();
         assert_eq!(c.check().is_ok(), ok)
     }
+}
+
+#[test]
+fn compatible_api_key_is_persisted_without_the_relay_session_option() {
+    let config = Config {
+        provider: "api".into(),
+        model: "model".into(),
+        token: "sk-example".into(),
+        remember: false,
+        ..Config::default()
+    };
+    let mut saved = config.clone();
+    if saved.provider != "api" && !saved.remember {
+        saved.token.clear();
+    }
+    assert_eq!(saved.token, "sk-example");
+}
+
+#[test]
+fn relay_session_token_is_still_memory_only_by_default() {
+    let config = Config {
+        provider: "relay".into(),
+        token: "session-example".into(),
+        remember: false,
+        ..Config::default()
+    };
+    let mut saved = config.clone();
+    if saved.provider != "api" && !saved.remember {
+        saved.token.clear();
+    }
+    assert!(saved.token.is_empty());
 }

@@ -206,7 +206,7 @@ fn boot(window: Window, desk: tauri::State<'_, Desk>) -> Boot {
     let current = s.map(|s| s.config.clone()).unwrap_or_else(|| cfg.clone());
     let provider = match current.provider.as_str() {
         "codex" => "Codex CLI".into(),
-        "relay" => "本地 DeepSeek Relay".into(),
+        "relay" => "Quick Ask 中转站".into(),
         _ => current.model.clone(),
     };
     Boot {
@@ -239,6 +239,18 @@ fn save(window: Window, desk: tauri::State<'_, Desk>, mut config: Config) -> Res
     desk.error.lock().unwrap().clear();
     Ok(())
 }
+#[tauri::command]
+async fn compatible_models(
+    window: Window,
+    endpoint: String,
+    token: String,
+) -> Result<Vec<model::CompatibleModel>, String> {
+    if window.label() != "settings" {
+        return Err("请从设置中获取模型".into());
+    }
+    model::compatible_models(&endpoint, &token).await
+}
+
 #[tauri::command]
 fn grow(window: Window, height: i32, chat: bool, compact: bool) -> Result<(), String> {
     let scale = window.scale_factor().map_err(|e| e.to_string())?;
@@ -380,6 +392,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .invoke_handler(tauri::generate_handler![
             boot,
             save,
+            compatible_models,
             grow,
             ask,
             stop,

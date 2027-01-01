@@ -43,8 +43,11 @@ try:
    x.XSync(display,0)
   wait(.3)
   assert not badge() and not wins()
- # Blank areas must not open the old fixed-size screenshot.
- move(490,330);key(50,133,24);wait(.45);click(490,330);wait(.85)
+ # The first blank click keeps the one-shot picker armed. A second blank
+ # click cancels it and restores the normal pointer state.
+ move(490,330);key(50,133,24);wait(.45);click(490,330);wait(.2)
+ assert badge() and not wins()
+ click(490,330);wait(.85)
  assert not wins() and not badge()
  # Neither the old A shortcut nor CLI flags may start a picker or panel on Openbox.
  normal=cursor()[2:]

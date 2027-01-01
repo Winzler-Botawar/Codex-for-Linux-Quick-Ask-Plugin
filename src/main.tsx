@@ -20,14 +20,11 @@ import {
   type RelayModel,
 } from "./local-api";
 import {
-  createApiKey,
-  listApiKeys,
   login as loginRelay,
   logout as logoutRelay,
   refresh as refreshRelay,
   register as registerRelay,
-  revokeApiKey,
-  type RelayApiKey,
+  type AuthAccount,
 } from "./auth-api";
 import {
   ArrowUp,
@@ -57,14 +54,14 @@ import {
   KeyRound,
   LogIn,
   LogOut,
-  Copy,
-  Trash2,
 } from "lucide-react";
 import Markdown from "react-markdown";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
 import logo from "../src-tauri/icons/quick-ask.svg";
+import { CompatibleModel } from "./CompatibleModel";
+import { RelayModelPicker } from "./RelayModelPicker";
 import "./style.css";
 
 type Config = {
@@ -103,6 +100,7 @@ type Turn = {
   error?: string;
   brief: boolean;
 };
+const RELAY_ENDPOINT = "https://api.quickask.app";
 const win = getCurrentWindow();
 let closePanel: (() => Promise<void>) | null = null;
 const close = () => {
@@ -230,13 +228,19 @@ function Preferences({ boot }: { boot: Boot }) {
   const [accountBusy, setAccountBusy] = useState(false);
   const [accountError, setAccountError] = useState("");
   const [accountMessage, setAccountMessage] = useState("");
+  const [accountProfile, setAccountProfile] = useState<AuthAccount | null>(null);
   const [registerMode, setRegisterMode] = useState(false);
-  const [apiKeys, setApiKeys] = useState<RelayApiKey[]>([]);
-  const [newApiKey, setNewApiKey] = useState("");
-  const [keysBusy, setKeysBusy] = useState(false);
   const [models, setModels] = useState<RelayModel[]>([]);
   const [modelsBusy, setModelsBusy] = useState(false);
   const [modelsError, setModelsError] = useState("");
+  useEffect(() => {
+    if (boot.config!.provider !== "relay" || boot.config!.endpoint === RELAY_ENDPOINT)
+      return;
+    const next = { ...boot.config!, endpoint: RELAY_ENDPOINT };
+    set(next);
+    setSaved(next);
+    void invoke("save", { config: next });
+  }, [boot.config]);
   const edit = (p: Partial<Config>) => {
     set((prev) => ({ ...prev, ...p }));
     fail("");
@@ -257,10 +261,17 @@ function Preferences({ boot }: { boot: Boot }) {
     }
   };
   const persistToken = async (token: string, refreshToken = "") => {
-    // Keep access tokens in memory by default. The Rust config writer clears
-    // tokens whenever remember is false, so credentials are not left in the
-    // plain settings.json file after a login.
-    const next = { ...c, token, refreshToken, remember: false };
+    // Relay account tokens stay in memory by default. The Rust config writer
+    // clears them whenever remember is false. Compatible-interface API keys
+    // use the separate api provider path and are persisted as settings.
+    const next = {
+      ...c,
+      provider: "relay" as const,
+      endpoint: RELAY_ENDPOINT,
+      token,
+      refreshToken,
+      remember: false,
+    };
     set(next);
     setSaved(next);
     await invoke("save", { config: next });
@@ -274,10 +285,12 @@ function Preferences({ boot }: { boot: Boot }) {
     setAccountError("");
     setAccountMessage("");
     try {
+      const endpoint = RELAY_ENDPOINT;
       if (registerMode) {
-        const pending = await registerRelay(c.endpoint, accountEmail, accountPassword);
+        const pending = await registerRelay(endpoint, accountEmail, accountPassword);
         if ("access_token" in pending) {
           await persistToken(pending.access_token, pending.refresh_token);
+          setAccountProfile(pending.account);
           setAccountPassword("");
           setAccountMessage("注册成功，已登录");
           return;
@@ -287,16 +300,11 @@ function Preferences({ boot }: { boot: Boot }) {
         setRegisterMode(false);
         return;
       }
-      const result = await loginRelay(c.endpoint, accountEmail, accountPassword);
+      const result = await loginRelay(endpoint, accountEmail, accountPassword);
       await persistToken(result.access_token, result.refresh_token);
+      setAccountProfile(result.account);
       setAccountPassword("");
       setAccountMessage(registerMode ? "注册成功，已登录" : "登录成功");
-      try {
-        const resultKeys = await listApiKeys(c.endpoint, result.access_token);
-        setApiKeys(resultKeys.keys || []);
-      } catch {
-        setApiKeys([]);
-      }
     } catch (e) {
       setAccountError(String(e));
     } finally {
@@ -307,7 +315,7 @@ function Preferences({ boot }: { boot: Boot }) {
     setAccountBusy(true);
     setAccountError("");
     try {
-      if (c.token) await logoutRelay(c.endpoint, c.token);
+      if (c.token) await logoutRelay(RELAY_ENDPOINT, c.token);
     } catch (e) {
       setAccountError(String(e));
       setAccountBusy(false);
@@ -315,29 +323,15 @@ function Preferences({ boot }: { boot: Boot }) {
     }
     setAccountBusy(false);
     await persistToken("", "");
-    setApiKeys([]);
-    setNewApiKey("");
+    setAccountProfile(null);
     setAccountMessage("已退出登录");
   };
-  const loadKeys = async () => {
-    if (!c.token) return;
-    setKeysBusy(true);
-    setAccountError("");
-    try {
-      const result = await listApiKeys(c.endpoint, c.token);
-      setApiKeys(result.keys || []);
-    } catch (e) {
-      setAccountError(String(e));
-    } finally {
-      setKeysBusy(false);
-    }
-  };
   const loadModels = async () => {
-    if (c.provider !== "relay" || !c.endpoint.trim()) return;
+    if (c.provider !== "relay") return;
     setModelsBusy(true);
     setModelsError("");
     try {
-      const result = await listModels(c.endpoint, undefined, c.token || undefined);
+      const result = await listModels(RELAY_ENDPOINT, undefined, c.token || undefined);
       setModels((result.models || []).filter((model) => model.enabled));
     } catch (e) {
       setModelsError(String(e));
@@ -345,52 +339,6 @@ function Preferences({ boot }: { boot: Boot }) {
       setModelsBusy(false);
     }
   };
-  const issueKey = async () => {
-    if (!c.token) return;
-    setKeysBusy(true);
-    setAccountError("");
-    try {
-      const result = await createApiKey(c.endpoint, c.token, "Quick Ask Desktop");
-      const response = result as unknown as {
-        secret?: unknown;
-        key?: unknown;
-      } & RelayApiKey;
-      const secret =
-        typeof response.secret === "string"
-          ? response.secret
-          : typeof response.key === "string"
-            ? response.key
-            : "";
-      const summary =
-        typeof response.key === "object" && response.key !== null
-          ? (response.key as RelayApiKey)
-          : response;
-      if (secret) setNewApiKey(secret);
-      setApiKeys((prev) => [summary, ...prev]);
-      setAccountMessage("密钥已生成，只会在这里显示一次");
-    } catch (e) {
-      setAccountError(String(e));
-    } finally {
-      setKeysBusy(false);
-    }
-  };
-  const removeKey = async (id: string) => {
-    if (!c.token) return;
-    setKeysBusy(true);
-    setAccountError("");
-    try {
-      await revokeApiKey(c.endpoint, c.token, id);
-      setApiKeys((prev) => prev.filter((item) => item.id !== id));
-      setAccountMessage("密钥已撤销");
-    } catch (e) {
-      setAccountError(String(e));
-    } finally {
-      setKeysBusy(false);
-    }
-  };
-  useEffect(() => {
-    if (tab === 4 && c.token) void loadKeys();
-  }, [tab, c.token, c.endpoint]);
   useEffect(() => {
     if (tab === 0 && c.provider === "relay") void loadModels();
   }, [tab, c.provider, c.endpoint, c.token]);
@@ -484,18 +432,15 @@ function Preferences({ boot }: { boot: Boot }) {
                   onClick={() =>
                     edit({
                       provider: "relay",
-                      endpoint:
-                        c.endpoint && !c.endpoint.includes("api.deepseek.com")
-                          ? c.endpoint
-                          : "http://127.0.0.1:8787",
+                      endpoint: RELAY_ENDPOINT,
                       model: c.model || "deepseek-flash",
                     })
                   }
                 >
                   <Cpu />
                   <div>
-                    <b>本地 DeepSeek Relay</b>
-                    <small>本机服务端转发</small>
+                    <b>Quick Ask 中转站</b>
+                    <small>登录后自动配置，选择模型使用</small>
                   </div>
                   <i />
                 </button>
@@ -521,27 +466,28 @@ function Preferences({ boot }: { boot: Boot }) {
                 </>
               ) : c.provider === "relay" ? (
                 <>
-                  {field(
-                    "Relay 服务地址",
-                    c.endpoint,
-                    "http://127.0.0.1:8787",
-                    (endpoint) => edit({ endpoint }),
-                  )}
+                  <div className="relay-service-card">
+                    <div>
+                      <b>Quick Ask 中转站</b>
+                      <small>
+                        {c.token
+                          ? "已登录，服务地址和访问凭证已自动配置"
+                          : "请先登录，首次登录会自动配置服务地址和访问凭证"}
+                      </small>
+                    </div>
+                    <button type="button" className="reset" onClick={() => go(4)}>
+                      {c.token ? "管理账户" : "登录中转站"}
+                    </button>
+                  </div>
                   <label className="field">
                     <span>模型</span>
                     <div className="control model-select-control">
-                      {models.length &&
-                      (!c.model || models.some((model) => model.id === c.model)) ? (
-                        <select
-                          value={c.model || models[0].id}
-                          onChange={(e) => edit({ model: e.target.value })}
-                        >
-                          {models.map((model) => (
-                            <option key={model.id} value={model.id}>
-                              {model.name} · {model.id}
-                            </option>
-                          ))}
-                        </select>
+                      {models.length ? (
+                        <RelayModelPicker
+                          models={models}
+                          value={c.model}
+                          onChange={(model) => edit({ model })}
+                        />
                       ) : (
                         <input
                           value={c.model}
@@ -570,45 +516,19 @@ function Preferences({ boot }: { boot: Boot }) {
                             : "输入模型 ID 后保存，或先启动 Relay 再刷新列表"}
                     </small>
                   </label>
-                  <label className="field">
-                    <span>Relay 访问令牌（可选）</span>
-                    <div className="control">
-                      <input
-                        type={visible ? "text" : "password"}
-                        autoComplete="off"
-                        value={c.token}
-                        placeholder="本机 Relay 可留空"
-                        onChange={(e) => edit({ token: e.target.value })}
-                      />
-                      <button
-                        type="button"
-                        className="icon"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          reveal(!visible);
-                        }}
-                      >
-                        {visible ? <EyeOff /> : <Eye />}
-                      </button>
-                    </div>
-                  </label>
-                  <label className="checkbox">
-                    <input
-                      type="checkbox"
-                      checked={c.remember}
-                      onChange={(e) => edit({ remember: e.target.checked })}
-                    />
-                    在本机保存 Relay 令牌（仅当前用户可读）
-                  </label>
-                  <div className="note">
-                    <ShieldCheck />
+                  <div className="relay-payment-card">
                     <div>
-                      <b>密钥保存在服务端</b>
-                      <small>
-                        本机 Relay 不需要令牌。连接远程中转站时，此处填写登录后获得的访问令牌。
-                        DeepSeek 密钥始终放在中转站服务端，不会写入桌面客户端配置。
-                      </small>
+                      <b>中转站账户</b>
+                      <small>客户端不会保存上游模型密钥，账户服务由中转站管理。</small>
                     </div>
+                    <a
+                      className="save"
+                      href="https://api.quickask.app/#overview"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      打开中转站
+                    </a>
                   </div>
                 </>
               ) : (
@@ -659,12 +579,6 @@ function Preferences({ boot }: { boot: Boot }) {
                     (endpoint) =>
                       edit({ endpoint, token: "", remember: false }),
                   )}
-                  {field(
-                    "模型名称",
-                    c.model,
-                    "填写服务商提供的模型 ID",
-                    (model) => edit({ model }),
-                  )}
                   <label className="field">
                     <span>API 密钥（本地服务可留空）</span>
                     <div className="control">
@@ -687,17 +601,12 @@ function Preferences({ boot }: { boot: Boot }) {
                       </button>
                     </div>
                   </label>
-                  <label className="checkbox">
-                    <input
-                      type="checkbox"
-                      checked={c.remember}
-                      onChange={(e) => edit({ remember: e.target.checked })}
-                    />
-                    在本机保存明文密钥（仅当前用户可读）
-                  </label>
-                  <small>
-                    使用 Chat Completions 格式。更改服务地址会清空密钥。
-                  </small>
+                  <CompatibleModel
+                    endpoint={c.endpoint}
+                    token={c.token}
+                    value={c.model}
+                    onChange={(model) => edit({ model })}
+                  />
                 </>
               )}
             </>
@@ -796,28 +705,14 @@ function Preferences({ boot }: { boot: Boot }) {
           )}
           {tab === 4 && (
             <>
-              <p>登录远程中转站后，桌面客户端会使用账户令牌调用服务。</p>
+              <p>登录 Quick Ask 账户后，可以使用远程中转服务。</p>
               {c.provider !== "relay" && (
                 <div className="warning" role="status">
-                  请先在“模型来源”中选择 Relay，再进行账户登录。
+                  登录后会自动切换到 Quick Ask 中转站，并配置服务地址。
                 </div>
               )}
               {!c.token ? (
                 <>
-                  <div className="account-switch">
-                    <button
-                      className={!registerMode ? "chosen" : ""}
-                      onClick={() => setRegisterMode(false)}
-                    >
-                      登录
-                    </button>
-                    <button
-                      className={registerMode ? "chosen" : ""}
-                      onClick={() => setRegisterMode(true)}
-                    >
-                      注册
-                    </button>
-                  </div>
                   {field(
                     "邮箱",
                     accountEmail,
@@ -834,28 +729,30 @@ function Preferences({ boot }: { boot: Boot }) {
                   )}
                   <button
                     className="save account-action"
-                    disabled={accountBusy || c.provider !== "relay"}
+                    disabled={accountBusy}
                     onClick={() => void accountLogin()}
                   >
                     {accountBusy ? "处理中…" : registerMode ? "注册并登录" : "登录"}
-                    {registerMode ? <LogIn /> : <LogIn />}
+                    <LogIn />
                   </button>
-                  <div className="note">
-                    <ShieldCheck />
-                    <div>
-                      <b>远程 Relay 需要账户</b>
-                      <small>
-                        账户令牌只用于当前 Relay 地址。DeepSeek 密钥保留在服务端，桌面客户端不会接触它。
-                      </small>
-                    </div>
-                  </div>
+                  <button
+                    type="button"
+                    className="account-register-link"
+                    onClick={() => setRegisterMode((mode) => !mode)}
+                  >
+                    {registerMode ? "已有帐号？登录" : "还没有帐号？注册"}
+                  </button>
                 </>
               ) : (
                 <>
-                  <div className="account-card">
+                  <div className="profile-card">
+                    <div className="profile-avatar" aria-hidden="true">
+                      {(accountProfile?.email || accountEmail || "Q").slice(0, 1).toUpperCase()}
+                    </div>
                     <div>
-                      <b>已登录远程 Relay</b>
-                      <small>{c.endpoint}</small>
+                      <b>{accountProfile?.email?.split("@")[0] || accountEmail.split("@")[0] || "Quick Ask 用户"}</b>
+                      <small>{accountProfile?.email || accountEmail}</small>
+                      <small>账户状态：{accountProfile?.status || "正常"}</small>
                     </div>
                     <button
                       className="reset account-logout"
@@ -865,60 +762,6 @@ function Preferences({ boot }: { boot: Boot }) {
                       <LogOut />
                       退出登录
                     </button>
-                  </div>
-                  <div className="keys-heading">
-                    <div>
-                      <b>API 密钥</b>
-                      <small>给脚本或其他客户端使用。密钥只在生成时完整显示一次。</small>
-                    </div>
-                    <button
-                      className="save"
-                      disabled={keysBusy}
-                      onClick={() => void issueKey()}
-                    >
-                      <KeyRound />
-                      申请密钥
-                    </button>
-                  </div>
-                  {newApiKey && (
-                    <div className="new-key">
-                      <code>{newApiKey}</code>
-                      <button
-                        className="icon"
-                        title="复制密钥"
-                        onClick={() => void navigator.clipboard?.writeText(newApiKey)}
-                      >
-                        <Copy />
-                      </button>
-                    </div>
-                  )}
-                  <div className="key-list">
-                    {apiKeys.length ? (
-                      apiKeys.map((item) => (
-                        <div className="key-row" key={item.id}>
-                          <div>
-                            <b>{item.name || "未命名密钥"}</b>
-                            <small>
-                              {item.prefix || item.id}
-                              {item.scopes?.length ? ` · ${item.scopes.join(", ")}` : ""}
-                              {item.expires_at
-                                ? ` · 到期 ${new Date(item.expires_at).toLocaleDateString()}`
-                                : ""}
-                            </small>
-                          </div>
-                          <button
-                            className="icon"
-                            title="撤销密钥"
-                            disabled={keysBusy}
-                            onClick={() => void removeKey(item.id)}
-                          >
-                            <Trash2 />
-                          </button>
-                        </div>
-                      ))
-                    ) : (
-                      <small>{keysBusy ? "正在读取…" : "还没有 API 密钥"}</small>
-                    )}
                   </div>
                 </>
               )}
@@ -1051,6 +894,26 @@ function Panel({ boot }: { boot: Boot }) {
       void closeRelay();
     };
   }, [relay, boot.endpoint]);
+  useEffect(() => {
+    // A selection preview is transient. Once the user clicks elsewhere, the
+    // unfocused floating window should disappear until a new selection is made.
+    if (chat) return;
+    // Tauri maps the newly-created webview through a focus transition. Arm the
+    // outside-click close after that transition so the initial map is not
+    // mistaken for the user leaving the preview.
+    let armed = false;
+    const timer = window.setTimeout(() => {
+      armed = true;
+    }, 300);
+    const closePreview = () => {
+      if (armed) close();
+    };
+    window.addEventListener("blur", closePreview);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("blur", closePreview);
+    };
+  }, [chat]);
   const send = async (brief: boolean) => {
     const q = brief ? "这是什么？" : question.trim();
     if (!q || pending) return;
