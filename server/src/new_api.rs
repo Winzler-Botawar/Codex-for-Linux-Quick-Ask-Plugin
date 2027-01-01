@@ -151,7 +151,8 @@ impl NewApiClient {
         &self,
         store: &AuthStore,
         user_id: &str,
-        _email: &str,
+        email: &str,
+        password: Option<&str>,
     ) -> Result<NewApiBinding, AuthError> {
         if let Some((new_api_user_id, token)) = store
             .get_new_api_binding(user_id)
@@ -184,11 +185,16 @@ impl NewApiClient {
             ));
         }
 
-        let password = format!(
-            "Qak-{}-{}",
-            Uuid::new_v4().simple(),
-            Uuid::new_v4().simple()
-        );
+        let password = password
+            .filter(|value| !value.trim().is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| {
+                format!(
+                    "Qak-{}-{}",
+                    Uuid::new_v4().simple(),
+                    Uuid::new_v4().simple()
+                )
+            });
         let created = self
             .admin_request(
                 reqwest::Method::POST,
@@ -197,6 +203,7 @@ impl NewApiClient {
                     "username": username,
                     "password": password,
                     "display_name": "Quick Ask User",
+                    "email": email,
                     "role": 1,
                 })),
             )

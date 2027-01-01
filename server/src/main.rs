@@ -917,6 +917,7 @@ async fn challenge_auth(
 async fn ensure_new_api_binding(
     state: &AppState,
     tokens: &auth::AuthTokens,
+    password: Option<&str>,
 ) -> Result<(), AuthError> {
     if !state.new_api_use_balance {
         return Ok(());
@@ -930,7 +931,12 @@ async fn ensure_new_api_binding(
         });
     };
     client
-        .ensure_binding(&state.auth, &tokens.account.id, &tokens.account.email)
+        .ensure_binding(
+            &state.auth,
+            &tokens.account.id,
+            &tokens.account.email,
+            password,
+        )
         .await
         .map(|_| ())
 }
@@ -953,10 +959,12 @@ async fn register_auth(
             .auth
             .register_verified(&payload.email, &payload.password, &id, &code)
         {
-            Ok(tokens) => match ensure_new_api_binding(&state, &tokens).await {
-                Ok(()) => web_session::signed_in(&headers, StatusCode::CREATED, tokens),
-                Err(error) => auth_failure(error),
-            },
+            Ok(tokens) => {
+                match ensure_new_api_binding(&state, &tokens, Some(&payload.password)).await {
+                    Ok(()) => web_session::signed_in(&headers, StatusCode::CREATED, tokens),
+                    Err(error) => auth_failure(error),
+                }
+            }
             Err(error) => auth_failure(error),
         };
     }
@@ -967,7 +975,7 @@ async fn register_auth(
     };
     match registration {
         RegistrationResult::Immediate(tokens) => {
-            match ensure_new_api_binding(&state, &tokens).await {
+            match ensure_new_api_binding(&state, &tokens, None).await {
                 Ok(()) => web_session::signed_in(&headers, StatusCode::CREATED, tokens),
                 Err(error) => auth_failure(error),
             }
@@ -1083,10 +1091,12 @@ async fn login_auth(
     Json(payload): Json<AuthCredentials>,
 ) -> Response {
     match state.auth.login(&payload.email, &payload.password) {
-        Ok(tokens) => match ensure_new_api_binding(&state, &tokens).await {
-            Ok(()) => web_session::signed_in(&headers, StatusCode::OK, tokens),
-            Err(error) => auth_failure(error),
-        },
+        Ok(tokens) => {
+            match ensure_new_api_binding(&state, &tokens, Some(&payload.password)).await {
+                Ok(()) => web_session::signed_in(&headers, StatusCode::OK, tokens),
+                Err(error) => auth_failure(error),
+            }
+        }
         Err(error) => auth_failure(error),
     }
 }
@@ -1834,6 +1844,8 @@ async fn run_generation(state: AppState, entry: Arc<RequestEntry>) -> Result<(),
     } else {
         None
     };
+    let user_new_api_configured =
+        user_api_key.is_some() && state.provider.new_api_base_url.is_some();
     let result = if snapshot.provider != "deepseek" {
         Err(ProviderError::new(
             "provider_unavailable",
@@ -1848,8 +1860,8 @@ async fn run_generation(state: AppState, entry: Arc<RequestEntry>) -> Result<(),
             true,
             "retry",
         ))
-    } else if state.mock || !state.provider.is_configured() {
-        if !state.mock && !state.provider.is_configured() {
+    } else if state.mock || (!state.provider.is_configured() && !user_new_api_configured) {
+        if !state.mock && !state.provider.is_configured() && !user_new_api_configured {
             Err(ProviderError::new(
                 "provider_auth_failed",
                 "DeepSeek API 密钥未配置",
