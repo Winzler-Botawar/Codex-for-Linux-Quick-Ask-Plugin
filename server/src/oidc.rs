@@ -38,7 +38,7 @@ struct AuthorizationCode {
     email: String,
     client_id: String,
     redirect_uri: String,
-    code_challenge: String,
+    code_challenge: Option<String>,
     scope: String,
     nonce: Option<String>,
     expires_at: i64,
@@ -186,8 +186,8 @@ impl OidcService {
         if query.response_type != "code"
             || query.client_id != service.client_id
             || query.redirect_uri != service.redirect_uri
-            || query.code_challenge_method.as_deref() != Some("S256")
-            || query.code_challenge.as_deref().is_none_or(str::is_empty)
+            || query.code_challenge_method.as_deref().is_some_and(|method| method != "S256")
+            || query.code_challenge_method.is_some() && query.code_challenge.as_deref().is_none_or(str::is_empty)
         {
             return Self::callback_error(&query, "invalid_request", "OIDC 请求参数无效");
         }
@@ -203,7 +203,7 @@ impl OidcService {
             email: account.email,
             client_id: query.client_id.clone(),
             redirect_uri: query.redirect_uri.clone(),
-            code_challenge: query.code_challenge.clone().unwrap_or_default(),
+            code_challenge: query.code_challenge.clone(),
             scope: query.scope.clone(),
             nonce: query.nonce.clone(),
             expires_at: Utc::now().timestamp() + CODE_TTL_SECONDS,
@@ -233,7 +233,9 @@ impl OidcService {
         if code.expires_at <= Utc::now().timestamp()
             || code.client_id != request.client_id
             || code.redirect_uri != request.redirect_uri
-            || request.code_verifier.as_deref().map(pkce_digest).as_deref() != Some(code.code_challenge.as_str())
+            || code.code_challenge.as_ref().is_some_and(|challenge| {
+                request.code_verifier.as_deref().map(pkce_digest).as_deref() != Some(challenge.as_str())
+            })
         {
             return Self::invalid("授权码校验失败");
         }
