@@ -143,6 +143,7 @@
   let revision = 0;
   let accountId = "";
   let mode = "login";
+  let returnToOidc = "";
   const $ = (id) => document.getElementById(id);
   const status = $("status");
   const relayUrl = "https://api.quickask.app/";
@@ -322,14 +323,39 @@
   $("headerLogin").addEventListener("click", (event) => { event.preventDefault(); openAuth("login"); });
   $("headerRegister").addEventListener("click", (event) => { event.preventDefault(); openAuth("register"); });
   function openAuthFromLink() {
+    const oidc = new URLSearchParams(location.search).get("oidc_return");
+    if (oidc) {
+      try {
+        const target = new URL(oidc);
+        if (target.origin === location.origin && target.pathname === "/oauth/authorize") {
+          sessionStorage.setItem("quickask.oidc_return", target.toString());
+          history.replaceState(history.state, "", location.pathname + location.hash);
+        }
+      } catch {}
+    }
+    try {
+      const pending = sessionStorage.getItem("quickask.oidc_return");
+      if (pending) {
+        const target = new URL(pending);
+        if (target.origin === location.origin && target.pathname === "/oauth/authorize") returnToOidc = target.toString();
+        else sessionStorage.removeItem("quickask.oidc_return");
+      }
+    } catch {}
     const hash = location.hash.slice(1);
     const fromRelay = hash === "relay-login" || hash === "relay-register";
     const mode = fromRelay ? hash.slice(6) : hash;
-    if (mode !== "register" && mode !== "login") return;
+    if (mode !== "register" && mode !== "login" && !returnToOidc) return;
     history.replaceState(history.state, "", location.pathname + location.search);
     if (fromRelay && accountId) { location.replace(relayUrl); return; }
+    if (returnToOidc && accountId) {
+      const target = returnToOidc;
+      returnToOidc = "";
+      try { sessionStorage.removeItem("quickask.oidc_return"); } catch {}
+      location.replace(target);
+      return;
+    }
     returnToRelay = fromRelay;
-    openAuth(mode);
+    openAuth(mode === "register" ? "register" : "login");
   }
   async function restoreSession() {
     const current = ++revision;
@@ -384,6 +410,13 @@
       accountId = result.account.id;
       showAccount(result.account.email);
       accountEvents?.postMessage("changed");
+      if (returnToOidc) {
+        const target = returnToOidc;
+        returnToOidc = "";
+        try { sessionStorage.removeItem("quickask.oidc_return"); } catch {}
+        location.replace(target);
+        return;
+      }
       if (returnToRelay) location.replace(relayUrl);
       closeAuth();
       $("authForm").reset();

@@ -35,6 +35,7 @@ use uuid::Uuid;
 
 mod auth;
 mod new_api;
+mod oidc;
 mod payments;
 mod web_session;
 use auth::{AuthContext, AuthError, AuthStore, RegistrationResult};
@@ -53,6 +54,7 @@ struct AppState {
     auth: AuthStore,
     payments: Arc<payments::PaymentGateway>,
     new_api: Option<Arc<new_api::NewApiClient>>,
+    oidc: Option<Arc<oidc::OidcService>>,
     new_api_use_balance: bool,
     ttl: ChronoDuration,
     mock: bool,
@@ -507,6 +509,9 @@ async fn main() {
             .unwrap_or_else(|error| panic!("cannot configure payment gateway: {error}")),
     );
     let new_api = new_api::NewApiClient::from_env().map(Arc::new);
+    let oidc = oidc::OidcService::from_env()
+        .expect("OIDC configuration must be valid when enabled")
+        .map(Arc::new);
     let new_api_use_balance = env::var("NEW_API_USE_BALANCE")
         .map(|v| matches!(v.to_lowercase().as_str(), "1" | "true" | "yes" | "on"))
         .unwrap_or(false);
@@ -565,6 +570,7 @@ async fn main() {
         auth,
         payments,
         new_api,
+        oidc,
         new_api_use_balance,
         ttl: ChronoDuration::seconds(ttl_seconds),
         mock,
@@ -573,6 +579,11 @@ async fn main() {
 
     let app = Router::new()
         .route("/healthz", get(healthz))
+        .route("/.well-known/openid-configuration", get(oidc::discovery))
+        .route("/.well-known/jwks.json", get(oidc::jwks))
+        .route("/oauth/authorize", get(oidc::OidcService::authorize))
+        .route("/oauth/token", post(oidc::OidcService::token))
+        .route("/oauth/userinfo", get(oidc::OidcService::userinfo))
         .route("/v1/auth/challenge", post(challenge_auth))
         .route("/v1/auth/register", post(register_auth))
         .route("/v1/auth/login", post(login_auth))

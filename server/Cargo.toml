@@ -14,6 +14,7 @@ chrono = { version = "0.4", features = ["serde", "clock"] }
 dotenvy = "0.15"
 futures-util = "0.3"
 hex = "0.4"
+jsonwebtoken = { version = "9", default-features = false, features = ["use_pem"] }
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls-tls"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
