@@ -9,6 +9,7 @@ pub const RELAY_ENDPOINT: &str = "https://api.quickask.app";
 #[derive(Clone, Serialize, Deserialize, Debug)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Config {
+    pub language: String,
     pub provider: String,
     pub codex_model: String,
     pub endpoint: String,
@@ -24,6 +25,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            language: "zh-CN".into(),
             provider: "codex".into(),
             codex_model: String::new(),
             endpoint: "https://api.openai.com/v1".into(),
@@ -63,6 +65,9 @@ impl Config {
     }
     fn migrate(mut self) -> Self {
         let config = &mut self;
+        if config.language.trim().is_empty() {
+            config.language = Self::default().language;
+        }
         if config.provider == "relay"
             && config.relay_model.is_empty()
             && config.endpoint.trim_end_matches('/') == RELAY_ENDPOINT
@@ -130,6 +135,7 @@ fn legacy_settings_keep_custom_ask_key() {
     }))
     .unwrap();
     assert_eq!(config.ask_key, "Ctrl+Alt+Q");
+    assert_eq!(config.clone().migrate().language, "zh-CN");
     assert!(!config.context);
     let saved = serde_json::to_value(config).unwrap();
     assert!(saved.get("captureKey").is_none());

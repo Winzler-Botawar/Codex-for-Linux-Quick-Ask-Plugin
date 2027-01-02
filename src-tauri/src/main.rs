@@ -4,6 +4,7 @@ mod capture;
 mod config;
 mod gnome;
 mod hotkeys;
+mod locale;
 mod model;
 mod new_api;
 mod visual;
@@ -55,8 +56,15 @@ fn settings(app: &AppHandle) {
         let _ = w.set_focus();
         return;
     }
+    let language = app
+        .try_state::<Desk>()
+        .map(|desk| desk.config.lock().unwrap().language.clone())
+        .unwrap_or_else(|| "zh-CN".into());
     let r = WebviewWindowBuilder::new(app, "settings", WebviewUrl::default())
-        .title("Quick Ask · 设置")
+        .title(format!(
+            "Quick Ask · {}",
+            locale::text(&language, "settings")
+        ))
         .inner_size(740., 548.)
         .min_inner_size(630., 480.)
         .center()
@@ -189,7 +197,11 @@ fn quick_ask(app: &AppHandle) {
 }
 fn refresh(d: &Desk, c: &Config) {
     if let Some(item) = d.ask_item.lock().unwrap().as_ref() {
-        let _ = item.set_text(format!("提问快捷键    {}", c.ask_key));
+        let _ = item.set_text(format!(
+            "{}    {}",
+            locale::text(&c.language, "shortcut"),
+            c.ask_key
+        ));
     }
 }
 #[derive(Serialize)]
@@ -200,6 +212,7 @@ struct Boot {
     provider: String,
     error: String,
     account: Option<new_api::Profile>,
+    language: String,
 }
 #[tauri::command]
 fn boot(window: Window, desk: tauri::State<'_, Desk>) -> Boot {
@@ -217,6 +230,7 @@ fn boot(window: Window, desk: tauri::State<'_, Desk>) -> Boot {
         source: s.map(|s| s.source.clone()),
         provider,
         error: desk.error.lock().unwrap().clone(),
+        language: current.language,
         account: if window.label() == "settings" {
             new_api::load().map(|a| a.profile)
         } else {
@@ -248,7 +262,10 @@ async fn browser_login(window: Window) -> Result<new_api::Profile, String> {
     if window.label() != "settings" {
         return Err("请从设置中登录".into());
     }
-    let pending = window.state::<Arc<browser_login::Pending>>().inner().clone();
+    let pending = window
+        .state::<Arc<browser_login::Pending>>()
+        .inner()
+        .clone();
     pending.login().await
 }
 
@@ -480,10 +497,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             preferences
         ])
         .setup(move |app| {
+            let d = app.state::<Desk>();
             let item = |id: &str, t: &str| MenuItem::with_id(app, id, t, true, None::<&str>);
-            let ask = MenuItem::with_id(app, "shortcut", "快速提问", false, None::<&str>)?;
-            let settings_item = item("--settings", "模型与设置…")?;
-            let quit = item("--quit", "退出 Quick Ask")?;
+            let language = d.config.lock().unwrap().language.clone();
+            let ask = MenuItem::with_id(
+                app,
+                "shortcut",
+                locale::text(&language, "quick_ask"),
+                false,
+                None::<&str>,
+            )?;
+            let settings_item = item("--settings", locale::text(&language, "model_settings"))?;
+            let quit = item("--quit", locale::text(&language, "quit"))?;
             let sep = PredefinedMenuItem::separator(app)?;
             let menu = Menu::with_items(app, &[&ask, &sep, &settings_item, &quit])?;
             let icon = app.default_window_icon().unwrap().clone();
@@ -499,7 +524,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     });
                 })
                 .build(app)?;
-            let d = app.state::<Desk>();
             *d.ask_item.lock().unwrap() = Some(ask);
             refresh(&d, &d.config.lock().unwrap());
             let handle = app.handle().clone();

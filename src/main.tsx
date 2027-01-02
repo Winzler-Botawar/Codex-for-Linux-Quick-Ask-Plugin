@@ -46,9 +46,11 @@ import "katex/dist/katex.min.css";
 import logo from "../src-tauri/icons/quick-ask.svg";
 import { CompatibleModel } from "./CompatibleModel";
 import { RelayModelPicker } from "./RelayModelPicker";
+import { LANGUAGES, observeLocale, translate, type LanguageCode } from "./i18n";
 import "./style.css";
 
 type Config = {
+  language: LanguageCode;
   provider: "api" | "codex" | "relay";
   codexModel: string;
   endpoint: string;
@@ -74,6 +76,7 @@ type Boot = {
   provider: string;
   error: string;
   account?: AuthAccount;
+  language?: LanguageCode;
 };
 type AuthAccount = { username: string; email: string };
 type Turn = {
@@ -210,6 +213,8 @@ function Preferences({ boot }: { boot: Boot }) {
   const [models, setModels] = useState<RelayModel[]>([]);
   const [modelsBusy, setModelsBusy] = useState(false);
   const [modelsError, setModelsError] = useState("");
+  useEffect(() => observeLocale(document.body, c.language), [c.language]);
+  useEffect(() => { void win.setTitle(`Quick Ask · ${translate("设置", c.language)}`); }, [c.language]);
   const edit = (p: Partial<Config>) => {
     set((prev) => ({ ...prev, ...p }));
     fail("");
@@ -625,6 +630,17 @@ function Preferences({ boot }: { boot: Boot }) {
           {tab === 3 && (
             <>
               <p>关闭设置窗口后，Quick Ask 会留在系统托盘。</p>
+              <label className="field">
+                <span>界面语言</span>
+                <div className="control">
+                  <select
+                    value={c.language}
+                    onChange={(event) => edit({ language: event.target.value as LanguageCode })}
+                  >
+                    {LANGUAGES.map(({ code, label }) => <option key={code} value={code}>{label}</option>)}
+                  </select>
+                </div>
+              </label>
               <Switch
                 label="登录桌面后自动启动"
                 detail="启动后只显示托盘图标。"
@@ -779,6 +795,7 @@ function Panel({ boot }: { boot: Boot }) {
   const compact = !chat && !details;
   const heightRef = useRef(84);
   const [zoom, expand] = useState(false);
+  useEffect(() => observeLocale(document.body, boot.language || "zh-CN"), [boot.language]);
   useEffect(() => {
     input.current?.focus();
   }, []);
