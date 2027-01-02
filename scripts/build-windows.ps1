@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [string]$OutputDirectory = (Join-Path $PSScriptRoot '..\dist-windows'),
-    [switch]$SkipInstall
+    [switch]$SkipInstall,
+    [switch]$WithWebView2Bootstrapper
 )
 
 Set-StrictMode -Version Latest
@@ -32,6 +33,12 @@ try {
     Invoke-CheckedBuildCommand npm.cmd @('run', 'build')
     $manifest = 'src-tauri/Cargo.toml'
     $flags = @('--release', '--locked', '--manifest-path', $manifest)
+    if ($WithWebView2Bootstrapper) {
+        if (-not $env:QUICK_ASK_WEBVIEW2_BOOTSTRAPPER) {
+            throw 'Use build-windows-setup.ps1 to supply the verified WebView2 bootstrapper.'
+        }
+        $flags += @('--features', 'webview2-bootstrapper')
+    }
     Invoke-CheckedBuildCommand cargo.exe (@('test') + $flags)
     # Cargo reports the actual artifact path, including custom target directories.
     $messages = & cargo.exe build @flags --message-format=json-render-diagnostics

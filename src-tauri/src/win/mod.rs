@@ -5,6 +5,8 @@ pub mod cli;
 pub mod hotkeys;
 mod overlay;
 mod picker;
+#[cfg(feature = "webview2-bootstrapper")]
+pub mod runtime;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use std::{

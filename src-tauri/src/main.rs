@@ -518,6 +518,18 @@ fn dispatch(app: &AppHandle, msg: &str) {
 }
 #[cfg(windows)]
 fn main() -> std::process::ExitCode {
+    // NSIS probes the staged executable before creating application files,
+    // shortcuts or settings. Never open a tray, WebView or CLI in this mode.
+    #[cfg(feature = "webview2-bootstrapper")]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|s| s == "--ensure-webview2")
+    {
+        return match win::runtime::ensure() {
+            Ok(()) => std::process::ExitCode::SUCCESS,
+            Err(_) => std::process::ExitCode::FAILURE,
+        };
+    }
     match run() {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(err) => {
@@ -566,6 +578,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let socket = UnixDatagram::bind(&endpoint)?;
         (lock, endpoint, socket)
     };
+    // Only the primary process can repair WebView2, before Tauri starts.
+    #[cfg(all(windows, feature = "webview2-bootstrapper"))]
+    win::runtime::ensure()?;
     let keys = Keys::new()?;
     let config = Config::load();
     let error = keys.set(&config).err().unwrap_or_default();

@@ -652,7 +652,7 @@ impl Server {
                 paths[..=i].rotate_right(1);
             }
         }
-        let mut failure = "未找到可执行的 Codex CLI，请检查安装路径".to_owned();
+        let mut failure = "未找到 Codex CLI。请自行安装并登录，或在设置中选择「兼容接口」或「Quick Ask 中转站」。".to_owned();
         // Retry only the handshake. No selection, image or prompt is supplied
         // until one CLI has initialized. Never replay a submitted turn.
         for bin in paths {
@@ -851,6 +851,47 @@ fn windows_cli_handshake() {
     let dir = tempfile::tempdir().unwrap();
     let mut server = Server::connect(dir.path(), &AtomicBool::new(false)).unwrap();
     assert!(server.child.try_wait().unwrap().is_none());
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_missing_cli_requires_manual_setup() {
+    // Isolate discovery from the developer's PATH and desktop installation
+    // without changing the environment of any concurrently running tests.
+    const CHILD: &str = "QUICK_ASK_TEST_NO_CLI";
+    if let Some(root) = std::env::var_os(CHILD) {
+        assert!(candidates().is_empty());
+        let message = Server::connect(Path::new(&root), &AtomicBool::new(false))
+            .err()
+            .expect("an absent CLI must not be provisioned");
+        assert!(message.contains("自行安装") && message.contains("兼容接口"));
+        return;
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+    for key in [
+        CHILD,
+        "PATH",
+        "LOCALAPPDATA",
+        "APPDATA",
+        "USERPROFILE",
+        "ProgramFiles",
+        "NVM_SYMLINK",
+    ] {
+        child.env(key, dir.path());
+    }
+    let result = child
+        .args([
+            "--exact",
+            "model::windows_missing_cli_requires_manual_setup",
+        ])
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    assert!(String::from_utf8_lossy(&result.stdout).contains("1 passed"));
+    assert!(dir.path().read_dir().unwrap().next().is_none());
 }
 
 #[cfg(windows)]

@@ -4,6 +4,10 @@ version = "0.1.7"
 edition = "2021"
 license = "MIT"
 
+[features]
+# Embed the verified Evergreen web installer only in the installable edition.
+webview2-bootstrapper = []
+
 [build-dependencies]
 # Later codegen calls a Windows icon helper absent from Tauri 2.11.6.
 tauri-codegen = { version = "=2.6.3", default-features = false }

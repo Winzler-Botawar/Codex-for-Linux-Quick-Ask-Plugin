@@ -425,8 +425,9 @@ function Preferences({ boot }: { boot: Boot }) {
                     <div>
                       <b>使用独立的临时会话</b>
                       <small>
-                        沿用本机 Codex CLI
-                        的登录和模型配置。如需发送截图，请选用支持图片输入的模型。发送前可以在浮窗里预览选区。
+                        {windows
+                          ? "沿用本机 Codex CLI 的登录和模型配置。未安装 CLI 时，可选择「兼容接口」或「Quick Ask 中转站」。"
+                          : "沿用本机 Codex CLI 的登录和模型配置。如需发送截图，请选用支持图片输入的模型。发送前可以在浮窗里预览选区。"}
                       </small>
                     </div>
                   </div>
