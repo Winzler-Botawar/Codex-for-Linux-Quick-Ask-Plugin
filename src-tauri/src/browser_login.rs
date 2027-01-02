@@ -5,7 +5,6 @@ use sha2::{Digest, Sha256};
 use std::{
     io::{BufRead, BufReader, Read, Write},
     net::{TcpListener, TcpStream},
-    process::Command,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -94,19 +93,30 @@ fn wait(pending: &Pending, id: &Arc<()>) -> Result<(TcpStream, String, String), 
     let verifier = random()?;
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
     let state = random()?;
-    let mut child = Command::new("xdg-open")
-        .arg(format!(
-            "https://quickask.app/#desktop={port}.{state}.{challenge}"
-        ))
-        .spawn()
-        .map_err(|_| "无法打开默认浏览器")?;
-    // Some xdg-open implementations wait for the entire browser process to exit.
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = tx.send(child.wait().is_ok_and(|s| s.success()));
-    });
+    #[cfg(windows)]
+    if !crate::win::open_url(&format!(
+        "https://quickask.app/#desktop={port}.{state}.{challenge}"
+    )) {
+        return Err("无法打开默认浏览器".into());
+    }
+    #[cfg(target_os = "linux")]
+    let rx = {
+        let mut child = std::process::Command::new("xdg-open")
+            .arg(format!(
+                "https://quickask.app/#desktop={port}.{state}.{challenge}"
+            ))
+            .spawn()
+            .map_err(|_| "无法打开默认浏览器")?;
+        // Some xdg-open implementations wait for the entire browser process to exit.
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(child.wait().is_ok_and(|s| s.success()));
+        });
+        rx
+    };
     let deadline = Instant::now() + Duration::from_secs(300);
     while pending.active(id) {
+        #[cfg(target_os = "linux")]
         if matches!(rx.try_recv(), Ok(false)) {
             return Err("无法打开默认浏览器".into());
         }

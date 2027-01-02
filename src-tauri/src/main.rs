@@ -1,20 +1,32 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+#[cfg(windows)]
+mod win;
+#[cfg(target_os = "linux")]
+use std::os::unix::{fs::PermissionsExt, net::UnixDatagram};
+#[cfg(windows)]
+use win::{capture, hotkeys};
+#[cfg(target_os = "linux")]
 mod badge;
 mod browser_login;
+#[cfg(target_os = "linux")]
 mod capture;
 mod config;
+#[cfg(target_os = "linux")]
 mod gnome;
+#[cfg(target_os = "linux")]
 mod hotkeys;
 mod model;
 mod new_api;
 mod visual;
 use config::Config;
+#[cfg(target_os = "linux")]
 use gtk::{gdk, glib};
 use hotkeys::Keys;
 use serde::Serialize;
 use std::{
     collections::HashMap,
     fs,
-    os::unix::{fs::PermissionsExt, net::UnixDatagram},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex,
@@ -49,6 +61,26 @@ struct Desk {
     error: Mutex<String>,
     ask_item: Mutex<Option<MenuItem<tauri::Wry>>>,
 }
+// WebView2 cannot construct a window from a synchronous IPC callback.
+fn deferred(f: impl FnOnce() + Send + 'static) {
+    #[cfg(target_os = "linux")]
+    glib::idle_add_once(f);
+    #[cfg(windows)]
+    std::thread::spawn(f);
+}
+
+fn local_page(u: &tauri::Url) -> bool {
+    #[cfg(windows)]
+    {
+        matches!(u.scheme(), "http" | "https")
+            && u.host_str() == Some("tauri.localhost")
+            && u.port().is_none()
+    }
+    #[cfg(target_os = "linux")]
+    {
+        u.host_str() == Some("localhost")
+    }
+}
 fn settings(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("settings") {
         let _ = w.show();
@@ -62,9 +94,16 @@ fn settings(app: &AppHandle) {
         .center()
         .decorations(false)
         .visible(false)
-        .on_navigation(|u| u.host_str() == Some("localhost"))
+        .on_navigation(local_page)
         .build();
     if let Err(e) = r {
+        #[cfg(windows)]
+        if app.get_webview_window("settings").is_none() {
+            win::show_error(&format!(
+                "设置窗口无法打开。请检查 Microsoft Edge WebView2 运行时。\n{e}"
+            ));
+        }
+        #[cfg(target_os = "linux")]
         eprintln!("设置窗口无法打开：{e}")
     }
 }
@@ -74,6 +113,7 @@ fn notice(app: &AppHandle, msg: &str) {
 }
 // Keep the gap between the controls transparent and click-through on X11,
 // including on desktops without a compositing window manager.
+#[cfg(target_os = "linux")]
 fn frame_shape(win: &gtk::ApplicationWindow, w: i32, h: i32) {
     use gtk::cairo::{RectangleInt, Region};
     use gtk::prelude::WidgetExt;
@@ -108,15 +148,19 @@ fn panel(app: &AppHandle, source: Source, point: (i32, i32)) {
         return;
     }
     let key = format!("ask-{}", d.next.fetch_add(1, Ordering::Relaxed));
-    let area = capture::room(point);
     let (w, h) = (324, 84);
-    let x = (point.0 + 16)
-        .min(area.x() + area.width() - w - 8)
-        .max(area.x());
-    let y = if point.1 + 18 + h < area.y() + area.height() {
-        point.1 + 16
-    } else {
-        (point.1 - h - 12).max(area.y())
+    #[cfg(target_os = "linux")]
+    let (x, y) = {
+        let area = capture::room(point);
+        let x = (point.0 + 16)
+            .min(area.x() + area.width() - w - 8)
+            .max(area.x());
+        let y = if point.1 + 18 + h < area.y() + area.height() {
+            point.1 + 16
+        } else {
+            (point.1 - h - 12).max(area.y())
+        };
+        (x, y)
     };
     // Keep the recipient fixed for the life of a panel, even if settings change.
     let mut config = d.config.lock().unwrap().clone();
@@ -133,7 +177,7 @@ fn panel(app: &AppHandle, source: Source, point: (i32, i32)) {
             cancel: None,
         },
     );
-    let build = WebviewWindowBuilder::new(app, &key, WebviewUrl::default())
+    let builder = WebviewWindowBuilder::new(app, &key, WebviewUrl::default())
         .title("Quick Ask")
         .decorations(false)
         .visible(false)
@@ -143,14 +187,23 @@ fn panel(app: &AppHandle, source: Source, point: (i32, i32)) {
         .inner_size(w as f64, h as f64)
         .transparent(true)
         .min_inner_size(324., 84.)
-        .position(x as f64, y as f64)
-        .on_navigation(|u| u.host_str() == Some("localhost"))
-        .build();
+        .on_navigation(local_page);
+    #[cfg(target_os = "linux")]
+    let builder = builder.position(x as f64, y as f64);
+    #[cfg(windows)]
+    let builder = builder.resizable(false).shadow(false);
+    let build = builder.build();
     if let Err(e) = build {
         d.sessions.lock().unwrap().remove(&key);
+        #[cfg(windows)]
+        win::show_error(&format!(
+            "浮窗创建失败。请检查 Microsoft Edge WebView2 运行时。\n{e}"
+        ));
+        #[cfg(target_os = "linux")]
         eprintln!("浮窗创建失败：{e}");
         return;
     }
+    #[cfg(target_os = "linux")]
     if let Ok(native) = build.unwrap().gtk_window() {
         use gtk::prelude::WidgetExt;
         // X11 sends the selection click outside GTK. Present a manual
@@ -176,10 +229,14 @@ fn panel(app: &AppHandle, source: Source, point: (i32, i32)) {
             }
         });
     }
+    #[cfg(windows)]
+    if let Ok(window) = build {
+        let _ = capture::place(&window, point, w, h, true);
+    }
 }
 fn quick_ask(app: &AppHandle) {
     let app = app.clone();
-    glib::idle_add_once(move || {
+    deferred(move || {
         if capture::busy() {
             return;
         }
@@ -189,7 +246,12 @@ fn quick_ask(app: &AppHandle) {
 }
 fn refresh(d: &Desk, c: &Config) {
     if let Some(item) = d.ask_item.lock().unwrap().as_ref() {
-        let _ = item.set_text(format!("提问快捷键    {}", c.ask_key));
+        let title = if cfg!(windows) {
+            "快速提问"
+        } else {
+            "提问快捷键"
+        };
+        let _ = item.set_text(format!("{title}    {}", c.ask_key));
     }
 }
 #[derive(Serialize)]
@@ -231,6 +293,11 @@ async fn open_wallet(window: Window) -> Result<(), String> {
         return Err("请从设置中打开钱包".into());
     }
     tauri::async_runtime::spawn_blocking(|| {
+        #[cfg(windows)]
+        {
+            win::open_url("https://api.quickask.app/wallet")
+        }
+        #[cfg(target_os = "linux")]
         std::process::Command::new("xdg-open")
             .arg("https://api.quickask.app/wallet")
             .status()
@@ -248,7 +315,10 @@ async fn browser_login(window: Window) -> Result<new_api::Profile, String> {
     if window.label() != "settings" {
         return Err("请从设置中登录".into());
     }
-    let pending = window.state::<Arc<browser_login::Pending>>().inner().clone();
+    let pending = window
+        .state::<Arc<browser_login::Pending>>()
+        .inner()
+        .clone();
     pending.login().await
 }
 
@@ -326,28 +396,43 @@ async fn compatible_models(
 
 #[tauri::command]
 fn grow(window: Window, height: i32, chat: bool, compact: bool) -> Result<(), String> {
-    let scale = window.scale_factor().map_err(|e| e.to_string())?;
-    let pos = window
-        .outer_position()
-        .map_err(|e| e.to_string())?
-        .to_logical::<i32>(scale);
-    let a = capture::room((pos.x + 20, pos.y + 20));
-    let w = if chat {
-        400
-    } else if compact {
-        324
-    } else {
-        380
-    };
-    let h = height.clamp(84, 730).min(a.height() - 14);
-    let x = pos.x.min(a.x() + a.width() - w - 6).max(a.x());
-    let y = pos.y.min(a.y() + a.height() - h - 6).max(a.y());
-    window
-        .set_position(tauri::LogicalPosition::new(x, y))
-        .map_err(|e| e.to_string())?;
-    window
-        .set_size(tauri::LogicalSize::new(w, h))
-        .map_err(|e| e.to_string())
+    #[cfg(windows)]
+    {
+        let p = window.outer_position().map_err(|e| e.to_string())?;
+        let width = if chat {
+            400
+        } else if compact {
+            324
+        } else {
+            380
+        };
+        capture::place(&window, (p.x, p.y), width, height.clamp(84, 730), false)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let scale = window.scale_factor().map_err(|e| e.to_string())?;
+        let pos = window
+            .outer_position()
+            .map_err(|e| e.to_string())?
+            .to_logical::<i32>(scale);
+        let a = capture::room((pos.x + 20, pos.y + 20));
+        let w = if chat {
+            400
+        } else if compact {
+            324
+        } else {
+            380
+        };
+        let h = height.clamp(84, 730).min(a.height() - 14);
+        let x = pos.x.min(a.x() + a.width() - w - 6).max(a.x());
+        let y = pos.y.min(a.y() + a.height() - h - 6).max(a.y());
+        window
+            .set_position(tauri::LogicalPosition::new(x, y))
+            .map_err(|e| e.to_string())?;
+        window
+            .set_size(tauri::LogicalSize::new(w, h))
+            .map_err(|e| e.to_string())
+    }
 }
 #[tauri::command]
 fn nested(window: Window, app: AppHandle, selection: String, excerpt: String) {
@@ -371,11 +456,11 @@ fn nested(window: Window, app: AppHandle, selection: String, excerpt: String) {
         ..Source::default()
     };
     drop(list);
-    glib::idle_add_once(move || panel(&app, source, capture::pointer()));
+    deferred(move || panel(&app, source, capture::pointer()));
 }
 #[tauri::command]
 fn preferences(app: AppHandle) {
-    glib::idle_add_once(move || settings(&app));
+    deferred(move || settings(&app));
 }
 #[tauri::command]
 fn stop(window: Window, desk: tauri::State<'_, Desk>) {
@@ -420,13 +505,35 @@ fn dispatch(app: &AppHandle, msg: &str) {
     match msg {
         // The GNOME media-keys daemon launches our shortcut command.
         // Other X11 desktops deliver key events directly to Keys::listen.
+        #[cfg(windows)]
+        "--ask" => quick_ask(app),
+        #[cfg(target_os = "linux")]
         "--ask" if app.state::<Desk>().keys.uses_gnome() => quick_ask(app),
-        "--tray" | "--ask" | "--text" | "--capture" => (),
+        #[cfg(target_os = "linux")]
+        "--ask" => (),
+        "--tray" | "--text" | "--capture" => (),
         "--quit" => app.exit(0),
         _ => settings(app),
     }
 }
+#[cfg(windows)]
+fn main() -> std::process::ExitCode {
+    match run() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(err) => {
+            win::show_error(&format!("无法启动 Quick Ask。\n{err}"));
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    run()
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(target_os = "linux")]
     if std::env::var("XDG_SESSION_TYPE").as_deref() == Ok("wayland")
         || std::env::var_os("DISPLAY").is_none()
     {
@@ -434,21 +541,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let dir = config::dir();
     fs::create_dir_all(&dir)?;
+    #[cfg(target_os = "linux")]
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
     let msg = std::env::args()
         .nth(1)
         .unwrap_or_else(|| "--settings".into());
-    let lock = fs::File::create(dir.join("app.lock"))?;
-    let endpoint = dir.join("control.sock");
-    if lock.try_lock().is_err() {
-        UnixDatagram::unbound()?.send_to(msg.as_bytes(), endpoint)?;
+    #[cfg(windows)]
+    let Some(control) = win::Control::start(&msg, &dir)?
+    else {
         return Ok(());
-    }
-    if msg == "--quit" {
-        return Ok(());
-    }
-    let _ = fs::remove_file(&endpoint);
-    let socket = UnixDatagram::bind(&endpoint)?;
+    };
+    #[cfg(target_os = "linux")]
+    let (_lock, endpoint, socket) = {
+        let lock = fs::File::create(dir.join("app.lock"))?;
+        let endpoint = dir.join("control.sock");
+        if lock.try_lock().is_err() {
+            UnixDatagram::unbound()?.send_to(msg.as_bytes(), endpoint)?;
+            return Ok(());
+        }
+        if msg == "--quit" {
+            return Ok(());
+        }
+        let _ = fs::remove_file(&endpoint);
+        let socket = UnixDatagram::bind(&endpoint)?;
+        (lock, endpoint, socket)
+    };
     let keys = Keys::new()?;
     let config = Config::load();
     let error = keys.set(&config).err().unwrap_or_default();
@@ -481,7 +598,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ])
         .setup(move |app| {
             let item = |id: &str, t: &str| MenuItem::with_id(app, id, t, true, None::<&str>);
-            let ask = MenuItem::with_id(app, "shortcut", "快速提问", false, None::<&str>)?;
+            let ask = MenuItem::with_id(app, "--ask", "快速提问", cfg!(windows), None::<&str>)?;
             let settings_item = item("--settings", "模型与设置…")?;
             let quit = item("--quit", "退出 Quick Ask")?;
             let sep = PredefinedMenuItem::separator(app)?;
@@ -494,6 +611,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .on_menu_event(|a, event| {
                     let cmd = event.id().as_ref().to_owned();
                     let handle = a.clone();
+                    #[cfg(windows)]
+                    deferred(move || {
+                        thread::sleep(Duration::from_millis(100));
+                        dispatch(&handle, &cmd)
+                    });
+                    #[cfg(target_os = "linux")]
                     glib::timeout_add_once(Duration::from_millis(180), move || {
                         dispatch(&handle, &cmd)
                     });
@@ -504,19 +627,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             refresh(&d, &d.config.lock().unwrap());
             let handle = app.handle().clone();
             keys.listen(handle.clone());
+            #[cfg(windows)]
+            control.listen(handle.clone());
             let first = if d.error.lock().unwrap().is_empty() {
                 msg
             } else {
                 "--settings".into()
             };
             let h = handle.clone();
-            glib::idle_add_once(move || dispatch(&h, &first));
+            deferred(move || dispatch(&h, &first));
+            #[cfg(target_os = "linux")]
             thread::spawn(move || {
                 let mut buf = [0; 32];
                 while let Ok(n) = socket.recv(&mut buf) {
                     let cmd = String::from_utf8_lossy(&buf[..n]).to_string();
                     let a = handle.clone();
-                    glib::idle_add_once(move || dispatch(&a, &cmd));
+                    deferred(move || dispatch(&a, &cmd));
                 }
             });
             Ok(())
@@ -546,6 +672,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             a.state::<Desk>().keys.cleanup();
+            #[cfg(target_os = "linux")]
             let _ = fs::remove_file(&endpoint);
         }
         _ => (),

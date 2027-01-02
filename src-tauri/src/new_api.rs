@@ -25,7 +25,14 @@ pub struct Account {
 }
 
 pub fn load() -> Option<Account> {
-    serde_json::from_slice(&fs::read(config::dir().join(FILE)).ok()?).ok()
+    let account: Account =
+        serde_json::from_slice(&fs::read(config::dir().join(FILE)).ok()?).ok()?;
+    #[cfg(windows)]
+    let account = Account {
+        key: crate::win::unprotect(&account.key).ok()?,
+        ..account
+    };
+    Some(account)
 }
 
 pub fn logout() -> Result<(), String> {
@@ -211,6 +218,11 @@ pub async fn exchange(code: String, verifier: String) -> Result<Account, String>
 }
 
 pub fn save_account(account: Account) -> Result<Profile, String> {
+    #[cfg(windows)]
+    let account = Account {
+        key: crate::win::protect(&account.key)?,
+        ..account
+    };
     config::atomic(
         &config::dir().join(FILE),
         &serde_json::to_vec(&account).map_err(|_| "无法保存账户")?,

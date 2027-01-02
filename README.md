@@ -1,5 +1,7 @@
 # Quick Ask Desktop
 
+**Windows 10 / 11 x64 用户请看 [Windows 版使用与构建说明](README-Windows.md)。** Windows 版默认只发送选区，下文介绍原版 Linux X11。
+
 Linux X11 原型 0.1.7 · Rust、Tauri 2、React 和 TypeScript
 
 **平时划词、复制或点击控件不会弹出 Quick Ask。** 按 **Shift + Win + Q** 后，原生光标右上角会出现一个小问号。每次按快捷键只处理接下来的一次选取，完成选取、按 Esc 或单击右键后自动退出选取模式。

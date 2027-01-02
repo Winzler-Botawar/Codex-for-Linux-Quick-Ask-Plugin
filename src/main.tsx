@@ -82,6 +82,7 @@ type Turn = {
   error?: string;
   brief: boolean;
 };
+const windows = navigator.userAgent.includes("Windows NT");
 const win = getCurrentWindow();
 const close = () => void win.close();
 const drag = (e: React.MouseEvent) => {
@@ -358,7 +359,7 @@ function Preferences({ boot }: { boot: Boot }) {
         </div>
         <div className="ver">
           <span className="dot" />
-          Linux&nbsp; · &nbsp;v0.1.7
+          {windows ? "Windows" : "Linux"}&nbsp; · &nbsp;v0.1.7
         </div>
       </aside>
       <main>
@@ -554,11 +555,11 @@ function Preferences({ boot }: { boot: Boot }) {
           )}
           {tab === 1 && (
             <>
-              <p>点击组合键即可重新录入。Win 指键盘上的 Super 键。</p>
+              <p>点击组合键即可重新录入。{windows ? "如有冲突，可尝试 Ctrl + Alt + Q。" : "Win 指键盘上的 Super 键。"}</p>
               <div className="option">
                 <div>
                   <b>快速提问</b>
-                  <small>看到问号后，像平时一样划选文字，或单击控件。</small>
+                  <small>看到问号后，{windows ? "在工字形光标处划词，或单击控件。" : "像平时一样划选文字，或单击控件。"}</small>
                 </div>
                 <Key value={c.askKey} change={(askKey) => edit({ askKey })} />
               </div>
@@ -596,7 +597,7 @@ function Preferences({ boot }: { boot: Boot }) {
               <p>每次由你选择内容，确认提问后才会发送给模型。</p>
               <Switch
                 label="获取附近上下文"
-                detail="尝试读取附近文字、控件信息或本地 Codex 对话。开启后，框选时还会默认附上当前显示器的整屏截图。"
+                detail={windows ? "通过 Windows 辅助功能读取附近文字或控件说明。开启后，框选时会默认附上当前显示器的整屏截图。" : "尝试读取附近文字、控件信息或本地 Codex 对话。开启后，框选时还会默认附上当前显示器的整屏截图。"}
                 enabled={c.context}
                 set={(context) => edit({ context })}
               />
@@ -636,7 +637,7 @@ function Preferences({ boot }: { boot: Boot }) {
                 <div>
                   <b>关于 Quick Ask</b>
                   <small>
-                    Linux X11 原型 · Rust + Tauri
+                    {windows ? "Windows 桌面版" : "Linux X11 原型"} · Rust + Tauri
                     <br />
                     每个浮窗独立保存本次追问。点击「这是什么？」只要求首答简短，自定义问题和追问不限制篇幅。
                   </small>

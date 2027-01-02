@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use std::{
     io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
-    process::{Child, ChildStdin, Command, Stdio},
+    process::{Child, ChildStdin, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc, Arc, Mutex,
@@ -432,6 +432,9 @@ fn relay_error(status: u16, error: &Value) -> String {
 
 // A GUI login often has a different PATH than an interactive shell. A
 // codex file may just be an npm shim whose Node runtime cannot start it.
+#[cfg(windows)]
+use crate::win::cli::candidates;
+#[cfg(target_os = "linux")]
 fn candidates() -> Vec<PathBuf> {
     use std::os::unix::fs::PermissionsExt;
     let mut paths = Vec::new();
@@ -478,6 +481,7 @@ fn candidates() -> Vec<PathBuf> {
     }
     paths
 }
+#[cfg(target_os = "linux")]
 fn stop(child: &mut Child) {
     if child.try_wait().ok().flatten().is_none() {
         // The CLI runs in its own group. Close its worker processes as well.
@@ -495,6 +499,8 @@ fn stop(child: &mut Child) {
     let _ = child.wait();
 }
 struct Server {
+    #[cfg(windows)]
+    job: crate::win::cli::Job,
     child: Child,
     stdin: ChildStdin,
     messages: mpsc::Receiver<Value>,
@@ -503,7 +509,14 @@ struct Server {
 
 impl Drop for Server {
     fn drop(&mut self) {
+        #[cfg(target_os = "linux")]
         stop(&mut self.child);
+        #[cfg(windows)]
+        {
+            self.job.stop();
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
     }
 }
 
@@ -522,26 +535,38 @@ fn startup_hint(log: &str) -> &'static str {
 
 impl Server {
     fn spawn(bin: &Path, cwd: &Path) -> Result<Self, String> {
+        #[cfg(target_os = "linux")]
         use std::os::unix::process::CommandExt;
+        #[cfg(windows)]
+        use std::os::windows::process::CommandExt;
         let path = std::env::var_os("PATH").unwrap_or_default();
         let dirs = bin
             .parent()
             .into_iter()
             .map(Path::to_owned)
             .chain(std::env::split_paths(&path));
-        let mut child = Command::new(bin)
+        #[cfg(target_os = "linux")]
+        let mut command = std::process::Command::new(bin);
+        #[cfg(target_os = "linux")]
+        command.process_group(0);
+        #[cfg(windows)]
+        let mut command = crate::win::cli::command(bin)?;
+        #[cfg(windows)]
+        command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+        let mut child = command
             .arg("app-server")
             .env(
                 "PATH",
                 std::env::join_paths(dirs).map_err(|_| "CLI 路径无效")?,
             )
             .current_dir(cwd)
-            .process_group(0)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| format!("无法启动 Codex CLI（{e}）"))?;
+        #[cfg(windows)]
+        let job = crate::win::cli::Job::attach(&mut child)?;
         let stdin = child.stdin.take().unwrap();
         let stdout = child.stdout.take().unwrap();
         let mut stderr = child.stderr.take().unwrap();
@@ -565,6 +590,8 @@ impl Server {
             }
         });
         Ok(Self {
+            #[cfg(windows)]
+            job,
             child,
             stdin,
             messages,
@@ -815,4 +842,52 @@ fn live_codex_roundtrip() {
     )
     .unwrap();
     assert!(answer.contains("QUICK_ASK_OK"));
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "Requires an installed CLI. Initializes app-server without opening a thread or sending a prompt."]
+fn windows_cli_handshake() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut server = Server::connect(dir.path(), &AtomicBool::new(false)).unwrap();
+    assert!(server.child.try_wait().unwrap().is_none());
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_mock_cli() {
+    // Exercise the npm-style command shim, including a path containing spaces.
+    let folder = tempfile::Builder::new()
+        .prefix("Quick Ask mock ")
+        .tempdir()
+        .unwrap();
+    let bin = folder.path().join("codex.cmd");
+    std::fs::write(
+        &bin,
+        concat!(
+            "@echo off\r\n",
+            "if not \"%~1\"==\"app-server\" exit /b 1\r\n",
+            "set /p input=\r\n",
+            "echo {\"id\":1,\"result\":{}}\r\n",
+            "set /p input=\r\n",
+            "echo {\"id\":2,\"result\":{\"thread\":{\"id\":\"synthetic\"}}}\r\n",
+            "set /p input=\r\n",
+        ),
+    )
+    .unwrap();
+    let mut server = Server::spawn(&bin, folder.path()).unwrap();
+    let cancelled = AtomicBool::new(false);
+    server.initialize(&cancelled).unwrap();
+    server.rpc(json!({"id":2,"method":"thread/start","params":{"ephemeral":true,"sandbox":"read-only"}})).unwrap();
+    let reply = server
+        .read(&cancelled, Instant::now() + Duration::from_secs(3))
+        .unwrap();
+    assert_eq!(reply["result"]["thread"]["id"], "synthetic");
+    cancelled.store(true, Ordering::Relaxed);
+    assert_eq!(
+        server
+            .read(&cancelled, Instant::now() + Duration::from_secs(1))
+            .unwrap_err(),
+        "已停止"
+    );
 }

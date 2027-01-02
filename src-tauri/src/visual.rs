@@ -1,13 +1,31 @@
 // Last resort for custom-drawn controls without accessibility metadata.
 // The input is a local, in-memory sample, never an image to send as-is.
+#[cfg(target_os = "linux")]
 use gdk_pixbuf::Pixbuf;
 
 type Bounds = (i32, i32, i32, i32);
 
 /// Expects up to 560 × 280 logical pixels around the click. The input and
 /// output coordinates are both physical pixels relative to the sample.
+#[cfg(target_os = "linux")]
 pub fn detect(pix: &Pixbuf, x: i32, y: i32) -> Option<Bounds> {
-    let (w, h) = (pix.width(), pix.height());
+    detect_bytes(
+        &pix.read_pixel_bytes(),
+        (pix.width(), pix.height()),
+        pix.n_channels() as usize,
+        pix.rowstride() as usize,
+        x,
+        y,
+    )
+}
+pub fn detect_bytes(
+    bytes: &[u8],
+    (w, h): (i32, i32),
+    step: usize,
+    stride: usize,
+    x: i32,
+    y: i32,
+) -> Option<Bounds> {
     if !(0..w).contains(&x) || !(0..h).contains(&y) {
         return None;
     }
@@ -18,8 +36,6 @@ pub fn detect(pix: &Pixbuf, x: i32, y: i32) -> Option<Bounds> {
     let cols = ((w - 1) / tw + 3) as usize;
     let rows = ((h - 1) / th + 3) as usize;
     let mut ink = vec![false; cols * rows];
-    let bytes = pix.read_pixel_bytes();
-    let (step, stride) = (pix.n_channels() as usize, pix.rowstride() as usize);
     for j in 1..h {
         let row = (1 + j / th) as usize * cols;
         for i in 1..w {
@@ -115,7 +131,10 @@ pub fn detect(pix: &Pixbuf, x: i32, y: i32) -> Option<Bounds> {
 mod tests {
     use super::*;
 
-    fn sample(rects: &[Bounds]) -> Pixbuf {
+    fn detect(bytes: &[u8], x: i32, y: i32) -> Option<Bounds> {
+        detect_bytes(bytes, (160, 100), 3, 484, x, y)
+    }
+    fn sample(rects: &[Bounds]) -> Vec<u8> {
         // Padded RGB rows exercise nontrivial rowstrides.
         let mut data = vec![255; 484 * 100];
         for &(x, y, w, h) in rects {
@@ -124,7 +143,7 @@ mod tests {
                 data[a..a + (w * 3) as usize].fill(20);
             }
         }
-        Pixbuf::from_mut_slice(data, gdk_pixbuf::Colorspace::Rgb, false, 8, 160, 100, 484)
+        data
     }
 
     #[test]
