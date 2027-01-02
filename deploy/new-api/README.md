@@ -37,3 +37,10 @@ Chromium browser, supply `QA_USERNAME` and `QA_PASSWORD` from the environment,
 and run `python3 tests/website_session.py` from the repository root. Set
 `QA_DISPLAY_EMAIL` for a verified email and `QA_BROWSER=firefox` for Firefox.
 This test signs in and out on the live sites using an isolated browser context.
+
+The New API proxy replaces forwarded IP headers with one address. It accepts
+`CF-Connecting-IP` only from a Cloudflare edge peer and uses the socket peer
+for direct requests. Keep the Caddyfile ranges aligned with
+[Cloudflare's published ranges](https://www.cloudflare.com/ips/). After a
+change, compare the New API log address for a status request with the client
+address from the same connection's `/cdn-cgi/trace`. Do not log credentials.
