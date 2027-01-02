@@ -1,0 +1,22 @@
+[Unit]
+Description=Quick Ask desktop browser login
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/python3 -I -B /opt/quickask-desktop-auth/desktop_auth.py
+DynamicUser=yes
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+LimitCORE=0
+TasksMax=64
+MemoryMax=96M
+
+[Install]
+WantedBy=multi-user.target

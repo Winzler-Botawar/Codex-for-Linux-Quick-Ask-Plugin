@@ -8,7 +8,7 @@
 	route {
 		vars visitor_ip {remote_host}
 		vars @cfEdge visitor_ip {http.request.header.CF-Connecting-IP}
-		reverse_proxy 127.0.0.1:13000 {
+		reverse_proxy 127.0.0.1:{args[0]} {
 			header_up X-Forwarded-For {http.vars.visitor_ip}
 			header_up X-Real-IP {http.vars.visitor_ip}
 			header_up -CF-Connecting-IP
@@ -44,6 +44,10 @@ quickask.app {
 }
 
 api.quickask.app {
+	handle /desktop-auth/* {
+		request_header -Cookie
+		import new_api_proxy 13001
+	}
 	handle /quickask-session.html {
 		root * /var/www/quickask-session
 		header {
@@ -59,7 +63,7 @@ api.quickask.app {
 		file_server
 	}
 	handle {
-		import new_api_proxy
+		import new_api_proxy 13000
 	}
 }
 
@@ -71,5 +75,5 @@ panel.quickask.app {
 		header Origin https://panel.quickask.app
 	}
 	request_header @panelSession Origin https://api.quickask.app
-	import new_api_proxy
+	import new_api_proxy 13000
 }

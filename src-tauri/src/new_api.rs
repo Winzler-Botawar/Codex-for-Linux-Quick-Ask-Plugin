@@ -190,6 +190,27 @@ pub async fn login(username: &str, password: &str, register: bool) -> Result<Pro
         profile,
         key: result?,
     };
+    save_account(account)
+}
+
+pub async fn exchange(code: String, verifier: String) -> Result<Account, String> {
+    let result = data(
+        client()?
+            .post(format!("{}/desktop-auth/exchange", config::RELAY_ENDPOINT))
+            .json(&json!({"code": code, "verifier": verifier})),
+    )
+    .await?;
+    let account: Account = serde_json::from_value(result).map_err(|_| "登录信息不完整")?;
+    if account.profile.username.is_empty()
+        || !account.key.starts_with("sk-")
+        || account.key.len() <= 3
+    {
+        return Err("登录信息不完整".into());
+    }
+    Ok(account)
+}
+
+pub fn save_account(account: Account) -> Result<Profile, String> {
     config::atomic(
         &config::dir().join(FILE),
         &serde_json::to_vec(&account).map_err(|_| "无法保存账户")?,

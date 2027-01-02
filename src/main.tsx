@@ -35,6 +35,7 @@ import {
   ChevronDown,
   CircleAlert,
   KeyRound,
+  Globe,
   LogIn,
   LogOut,
 } from "lucide-react";
@@ -200,6 +201,7 @@ function Preferences({ boot }: { boot: Boot }) {
   const [saving, wait] = useState(false);
   const [accountUsername, setAccountUsername] = useState("");
   const [accountPassword, setAccountPassword] = useState("");
+  const [browserPending, setBrowserPending] = useState(false);
   const [accountBusy, setAccountBusy] = useState(false);
   const [accountError, setAccountError] = useState("");
   const [accountMessage, setAccountMessage] = useState("");
@@ -227,8 +229,8 @@ function Preferences({ boot }: { boot: Boot }) {
       wait(false);
     }
   };
-  const accountLogin = async () => {
-    if (!accountUsername.trim() || !accountPassword) {
+  const accountLogin = async (browser = false) => {
+    if (!browser && (!accountUsername.trim() || !accountPassword)) {
       setAccountError("请输入用户名和密码");
       return;
     }
@@ -237,14 +239,17 @@ function Preferences({ boot }: { boot: Boot }) {
     setAccountError("");
     setAccountMessage("");
     try {
-      const profile = await invoke<AuthAccount>("relay_login", {
-        username: accountUsername.trim(), password: accountPassword, register: registerMode,
-      });
+      setBrowserPending(browser);
+      const profile = browser
+        ? await invoke<AuthAccount>("browser_login")
+        : await invoke<AuthAccount>("relay_login", {
+            username: accountUsername.trim(), password: accountPassword, register: registerMode,
+          });
+      setBrowserPending(false);
       setAccountPassword("");
       setAccountProfile(profile);
       setModels([]);
       const next = { ...c, provider: "relay" as const };
-      set(next);
       const available = await invoke<RelayModel[]>("relay_models");
       if (!available.some(m => m.id === next.relayModel)) {
         next.relayModel = available.length === 1 ? available[0].id : "";
@@ -258,8 +263,9 @@ function Preferences({ boot }: { boot: Boot }) {
       setModelsError(available.length ? "" : "暂无可用的对话模型");
       go(0);
     } catch (e) {
-      setAccountError(String(e));
+      if (String(e) !== "已取消登录") setAccountError(String(e));
     } finally {
+      setBrowserPending(false);
       setAccountBusy(false);
     }
   };
@@ -341,6 +347,7 @@ function Preferences({ boot }: { boot: Boot }) {
           {tabs.map(([name, I], i) => (
             <button
               key={name}
+              disabled={accountBusy && tab !== i}
               className={tab === i ? "on" : ""}
               onClick={() => go(i)}
             >
@@ -637,13 +644,20 @@ function Preferences({ boot }: { boot: Boot }) {
           )}
           {tab === 4 && (
             <>
-              <p>使用 Quick Ask 账户登录。</p>
-              {c.provider !== "relay" && (
+              {!accountProfile && c.provider !== "relay" && (
                 <div className="warning" role="status">
                   登录后会自动切换到 Quick Ask 中转站，并配置服务地址。
                 </div>
               )}
-              {!accountProfile ? (
+              {browserPending ? (
+                <div className="profile-card" role="status">
+                  <Globe />
+                  <b>请在浏览器中确认登录</b>
+                  <button className="reset account-logout" onClick={() => void invoke("cancel_browser_login")}>
+                    取消
+                  </button>
+                </div>
+              ) : !accountProfile ? (
                 <>
                   {field(
                     registerMode ? "用户名" : "用户名或电子邮件",
@@ -659,17 +673,30 @@ function Preferences({ boot }: { boot: Boot }) {
                     undefined,
                     "password",
                   )}
-                  <button
-                    className="save account-action"
-                    disabled={accountBusy}
-                    onClick={() => void accountLogin()}
-                  >
-                    {accountBusy ? "处理中…" : registerMode ? "注册并登录" : "登录"}
-                    <LogIn />
-                  </button>
+                  <div className="account-actions">
+                    <button
+                      className="save"
+                      disabled={accountBusy || saving}
+                      onClick={() => void accountLogin()}
+                    >
+                      <LogIn />
+                      {accountBusy ? "处理中…" : registerMode ? "注册并登录" : "登录"}
+                    </button>
+                    {!registerMode && (
+                      <button
+                        className="browser-login"
+                        disabled={accountBusy || saving}
+                        onClick={() => void accountLogin(true)}
+                      >
+                        <Globe />
+                        使用浏览器登录
+                      </button>
+                    )}
+                  </div>
                   <button
                     type="button"
                     className="account-register-link"
+                    disabled={accountBusy}
                     onClick={() => setRegisterMode((mode) => !mode)}
                   >
                     {registerMode ? "已有帐号？登录" : "还没有帐号？注册"}
@@ -719,7 +746,7 @@ function Preferences({ boot }: { boot: Boot }) {
           )}
           <button
             className="save"
-            disabled={saving || (!dirty && !error)}
+            disabled={accountBusy || saving || (!dirty && !error)}
             onClick={save}
           >
             保存设置

@@ -57,6 +57,13 @@
     #authSubmit{font-size:16px;margin-top:4px}
     .modal-intro{font-size:14px}
     @media(max-width:380px){.modal-backdrop{padding:10px}#sendCode{min-width:96px;padding:0 6px}.modal h2{font-size:23px}}
+    #desktopDialog{color:var(--text);width:min(calc(100% - 32px),420px)}
+    #desktopDialog::backdrop{background:#050a08c2;backdrop-filter:blur(6px)}
+    #desktopDialog h2{font-size:24px;margin-bottom:18px}
+    #desktopDialog strong{display:block;overflow-wrap:anywhere;color:var(--accent);margin-bottom:6px}
+    #desktopDialog button{font-size:15px}
+    #desktopCancel{background:transparent;color:var(--muted);font-weight:500}
+    #desktopError{color:#ffb2b2;font-size:14px}
   </style>
 </head>
 <body>
@@ -138,6 +145,14 @@
       </section>
     </div>
   </div>
+  <dialog class="modal" id="desktopDialog" aria-labelledby="desktopTitle">
+    <h2 id="desktopTitle">登录 Quick Ask 桌面端</h2>
+    <strong id="desktopName"></strong>
+    <p class="modal-intro" id="desktopIntro">允许此电脑调用模型，费用从账户余额扣除。</p>
+    <div role="alert" id="desktopError"></div>
+    <button class="primary" id="desktopConfirm">确认登录</button>
+    <button class="primary" id="desktopCancel">取消</button>
+  </dialog>
 </main>
 <script>
 (() => {
@@ -164,6 +179,53 @@
   let account = null;
 
 
+  const hash = location.hash.slice(1);
+  const params = /^desktop=(\d{4,5})\.([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{43})$/.exec(hash);
+  let desktop = params && +params[1] >= 1024 && +params[1] <= 65535 ? {
+    port: Number(params[1]), state: params[2], challenge: params[3]
+  } : null;
+  if (hash.startsWith("desktop=")) history.replaceState(null, "", location.pathname);
+  const dialog = $("desktopDialog");
+  function finishDesktop(result) {
+    if (!desktop) return;
+    const {port, state} = desktop;
+    desktop = null;
+    dialog.close();
+    const query = new URLSearchParams({state, ...result});
+    location.replace("http://127.0.0.1:" + port + "/callback?" + query);
+  }
+  function cancelDesktop() {
+    if (!busy) finishDesktop({error: "cancelled"});
+  }
+  dialog.addEventListener("cancel", event => { event.preventDefault(); cancelDesktop(); });
+  $("desktopCancel").onclick = cancelDesktop;
+  $("desktopConfirm").onclick = async () => {
+    if (busy || !desktop) return;
+    if (!account) {
+      $("desktopConfirm").disabled = true;
+      await restoreSession();
+      $("desktopConfirm").disabled = false;
+      return;
+    }
+    busy = true;
+    ++revision;
+    $("desktopError").textContent = "";
+    $("desktopConfirm").disabled = $("desktopCancel").disabled = true;
+    $("desktopConfirm").textContent = "正在验证…";
+    try {
+      const code = await request("desktop", {username: account.username});
+      if (!/^[A-Za-z0-9_-]{43}$/.test(code)) throw new Error("授权失败，请重试");
+      finishDesktop({code});
+    } catch (error) {
+      $("desktopError").textContent = error.message;
+    } finally {
+      busy = false;
+      $("desktopConfirm").disabled = $("desktopCancel").disabled = false;
+      $("desktopConfirm").textContent = "确认登录";
+      if (desktop && $("desktopError").textContent.includes("登录状态已更改")) restoreSession();
+    }
+  };
+
   function message(text, error = false) {
     status.textContent = text;
     status.className = "status show" + (error ? " error" : "");
@@ -187,13 +249,13 @@
       function send() {
         if (sent) return;
         sent = true;
-        frame.contentWindow.postMessage({type: "quickask-session", id, action, ...fields}, relay);
+        frame.contentWindow.postMessage({type: "quickask-session", id, action, challenge: desktop?.challenge, ...fields}, relay);
       }
-      function finish({user, error}) {
+      function finish({user, code, error}) {
         pending.delete(id);
         clearTimeout(timer);
         if (error) reject(new Error(error));
-        else resolve(user);
+        else resolve(action === "desktop" ? code : user);
       }
       const timer = setTimeout(() => finish({error: "账户服务连接超时，请刷新后重试"}), ready ? 30000 : 8000);
       pending.set(id, {send, finish});
@@ -226,12 +288,28 @@
       closeAuth();
       form.reset();
     }
+    if (desktop) {
+      if (account) {
+        $("desktopConfirm").textContent = "确认登录";
+        $("desktopIntro").hidden = false;
+        $("desktopError").textContent = "";
+        $("desktopName").textContent = account.username;
+        if (!dialog.open) dialog.showModal();
+      } else if (!modal.classList.contains("open")) {
+        dialog.close();
+        openAuth("login");
+      }
+    }
     $("guestLinks").classList.toggle("hidden", Boolean(account));
     $("guestLinks").style.visibility = "";
     $("profile").classList.toggle("hidden", !account);
     $("profileEmail").textContent = account?.email || account?.username || "";
   }
   function closeAuth() {
+    if (desktop && !account) {
+      if (busy) return;
+      cancelDesktop();
+    }
     modal.classList.remove("open");
     modal.setAttribute("aria-hidden", "true");
     document.body.style.overflow = "";
@@ -264,8 +342,16 @@
     try {
       const user = await request("restore");
       if (current === revision) showAccount(user);
-    } catch {
-      if (current === revision && !account) showAccount(null);
+    } catch (error) {
+      if (current !== revision) return;
+      if (desktop) {
+        account = null;
+        $("desktopIntro").hidden = true;
+        $("desktopName").textContent = "";
+        $("desktopError").textContent = error.message;
+        $("desktopConfirm").textContent = "重新验证";
+        if (!dialog.open) dialog.showModal();
+      } else if (!account) showAccount(null);
     }
   }
   $("headerLogin").addEventListener("click", (event) => { event.preventDefault(); openAuth("login"); });
@@ -323,7 +409,6 @@
   });
   window.addEventListener("pageshow", event => { if (event.persisted) restoreSession(); });
   document.body.append(frame);
-  const hash = location.hash.slice(1);
   restoreSession().then(() => {
     if (hash === "register" || hash === "relay-register") openAuth("register");
     else if (hash === "login" || hash === "relay-login") openAuth("login");

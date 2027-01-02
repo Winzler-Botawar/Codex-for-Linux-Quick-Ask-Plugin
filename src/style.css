@@ -932,13 +932,22 @@ textarea {
   color: var(--fg);
   border-color: var(--accent);
 }
-.account-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
+.account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
   margin-top: 18px;
 }
-.account-action svg,
+.account-actions button {
+  flex: 1 0 auto;
+  min-height: 38px;
+  font-size: 13px;
+}
+.browser-login {
+  border: 1px solid var(--heavy);
+  padding: 8px 14px;
+}
+.account-actions svg,
 .keys-heading button svg {
   width: 15px;
 }

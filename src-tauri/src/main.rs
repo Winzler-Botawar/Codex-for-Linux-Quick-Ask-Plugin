@@ -1,4 +1,5 @@
 mod badge;
+mod browser_login;
 mod capture;
 mod config;
 mod gnome;
@@ -243,6 +244,22 @@ async fn open_wallet(window: Window) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn browser_login(window: Window) -> Result<new_api::Profile, String> {
+    if window.label() != "settings" {
+        return Err("请从设置中登录".into());
+    }
+    let pending = window.state::<Arc<browser_login::Pending>>().inner().clone();
+    pending.login().await
+}
+
+#[tauri::command]
+fn cancel_browser_login(window: Window) {
+    if window.label() == "settings" {
+        window.state::<Arc<browser_login::Pending>>().cancel();
+    }
+}
+
+#[tauri::command]
 async fn relay_login(
     window: Window,
     username: String,
@@ -445,10 +462,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let app = tauri::Builder::default()
         .manage(desk)
+        .manage(Arc::new(browser_login::Pending::default()))
         .invoke_handler(tauri::generate_handler![
             boot,
             save,
             compatible_models,
+            browser_login,
+            cancel_browser_login,
             relay_login,
             relay_logout,
             relay_models,
@@ -503,6 +523,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .on_window_event(|w, e| {
             if let tauri::WindowEvent::Destroyed = e {
+                if w.label() == "settings" {
+                    w.state::<Arc<browser_login::Pending>>().cancel();
+                }
                 if let Some(session) = w.state::<Desk>().sessions.lock().unwrap().remove(w.label())
                 {
                     if let Some(c) = session.cancel {
