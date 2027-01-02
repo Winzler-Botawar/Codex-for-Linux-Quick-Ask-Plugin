@@ -2,13 +2,24 @@ import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Cpu } from "lucide-react";
 import openaiIcon from "./assets/provider-icons/openai.svg";
 import deepseekIcon from "./assets/provider-icons/deepseek.ico";
-import type { RelayModel } from "./local-api";
+export type RelayModel = {
+  id: string;
+  name: string;
+  provider?: string;
+  supports_images?: boolean;
+  max_input_tokens?: number;
+  input_token_price?: number;
+  output_token_price?: number;
+  currency?: string;
+  multiplier?: number;
+  variable?: boolean;
+};
 
 type Props = {
   models: RelayModel[];
   value: string;
   onChange: (id: string) => void;
-  disabled?: boolean;
+  onOpen: () => void;
 };
 
 function currencySymbol(currency?: string) {
@@ -34,9 +45,8 @@ function modelDetails(model: RelayModel) {
     ? `上下文 ${model.max_input_tokens.toLocaleString("en-US")} tokens`
     : "";
   return [
-    model.id,
-    model.description,
-    model.supports_images ? "支持图片" : "仅文本",
+    model.name !== model.id ? model.id : "",
+    model.supports_images == null ? "" : model.supports_images ? "支持图片" : "仅文本",
     input,
   ]
     .filter(Boolean)
@@ -52,10 +62,21 @@ function ModelLogo({ model }: { model: RelayModel }) {
   );
 }
 
-export function RelayModelPicker({ models, value, onChange, disabled }: Props) {
+function Pricing({model}: {model: RelayModel}) {
+  return <span className="model-option-pricing">
+    {model.variable ? <b>动态计价</b> : <>
+      {model.multiplier != null && <b>倍率 ×{model.multiplier}</b>}
+      {model.input_token_price != null && <small>
+        1M 输入 {price(model.input_token_price, model.currency)} · 输出 {price(model.output_token_price, model.currency)}
+      </small>}
+    </>}
+  </span>;
+}
+
+export function RelayModelPicker({ models, value, onChange, onOpen }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const selected = models.find((model) => model.id === value) || models[0];
+  const selected = models.find((model) => model.id === value);
 
   useEffect(() => {
     if (!open) return;
@@ -74,8 +95,7 @@ export function RelayModelPicker({ models, value, onChange, disabled }: Props) {
         role="combobox"
         aria-expanded={open}
         aria-haspopup="listbox"
-        disabled={disabled || !models.length}
-        onClick={() => setOpen((current) => !current)}
+        onClick={() => { if (!open) onOpen(); setOpen(!open); }}
       >
         {selected ? (
           <>
@@ -84,17 +104,10 @@ export function RelayModelPicker({ models, value, onChange, disabled }: Props) {
               <strong>{selected.name || selected.id}</strong>
               <small>{modelDetails(selected)}</small>
             </span>
-            <span className="model-option-pricing">
-              <b>
-                {selected.multiplier == null ? "倍率 —" : `倍率 ×${selected.multiplier}`}
-              </b>
-              <small>
-                1M 输入 {price(selected.input_token_price, selected.currency)} · 输出 {price(selected.output_token_price, selected.currency)}
-              </small>
-            </span>
+            <Pricing model={selected} />
           </>
         ) : (
-          <span className="relay-model-empty">{disabled ? "请先登录中转站" : "暂无可用模型"}</span>
+          <span className="relay-model-empty">{value || "选择模型"}</span>
         )}
         <ChevronDown className="relay-model-chevron" aria-hidden="true" />
       </button>
@@ -116,12 +129,7 @@ export function RelayModelPicker({ models, value, onChange, disabled }: Props) {
                 <strong>{model.name || model.id}</strong>
                 <small>{modelDetails(model)}</small>
               </span>
-              <span className="model-option-pricing">
-                <b>{model.multiplier == null ? "倍率 —" : `倍率 ×${model.multiplier}`}</b>
-                <small>
-                  1M 输入 {price(model.input_token_price, model.currency)} · 输出 {price(model.output_token_price, model.currency)}
-                </small>
-              </span>
+              <Pricing model={model} />
               {model.id === (selected?.id || value) && <Check className="model-option-check" />}
             </button>
           ))}

@@ -408,8 +408,7 @@ textarea::placeholder {
   margin-top: 2px;
   color: var(--accent);
 }
-.relay-service-card,
-.relay-payment-card {
+.relay-service-card {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -421,13 +420,10 @@ textarea::placeholder {
   background: var(--side);
 }
 .relay-service-card b,
-.relay-payment-card b,
-.relay-service-card small,
-.relay-payment-card small {
+.relay-service-card small {
   display: block;
 }
-.relay-service-card small,
-.relay-payment-card small {
+.relay-service-card small {
   margin-top: 4px;
   color: var(--muted);
   font-size: 12px;
@@ -438,12 +434,10 @@ textarea::placeholder {
   border-radius: 8px;
   padding: 7px 10px;
 }
-.relay-payment-card {
-  margin-top: 20px;
-}
-.relay-payment-card .save {
-  flex: none;
-  text-decoration: none;
+.relay-service-card > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .presets {
   display: flex;

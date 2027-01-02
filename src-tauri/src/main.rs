@@ -4,6 +4,7 @@ mod config;
 mod gnome;
 mod hotkeys;
 mod model;
+mod new_api;
 mod visual;
 use config::Config;
 use gtk::{gdk, glib};
@@ -117,7 +118,12 @@ fn panel(app: &AppHandle, source: Source, point: (i32, i32)) {
         (point.1 - h - 12).max(area.y())
     };
     // Keep the recipient fixed for the life of a panel, even if settings change.
-    let config = d.config.lock().unwrap().clone();
+    let mut config = d.config.lock().unwrap().clone();
+    if config.provider == "relay" {
+        config.endpoint = format!("{}/v1", config::RELAY_ENDPOINT);
+        config.model = config.relay_model.clone();
+        config.token = new_api::load().map(|a| a.key).unwrap_or_default();
+    }
     d.sessions.lock().unwrap().insert(
         key.clone(),
         Session {
@@ -191,12 +197,8 @@ struct Boot {
     config: Option<Config>,
     source: Option<Source>,
     provider: String,
-    provider_kind: String,
     error: String,
-    endpoint: String,
-    model: String,
-    token: String,
-    refresh_token: String,
+    account: Option<new_api::Profile>,
 }
 #[tauri::command]
 fn boot(window: Window, desk: tauri::State<'_, Desk>) -> Boot {
@@ -213,13 +215,67 @@ fn boot(window: Window, desk: tauri::State<'_, Desk>) -> Boot {
         config: (window.label() == "settings").then_some(cfg),
         source: s.map(|s| s.source.clone()),
         provider,
-        provider_kind: current.provider.clone(),
         error: desk.error.lock().unwrap().clone(),
-        endpoint: current.endpoint.clone(),
-        model: current.model.clone(),
-        token: current.token.clone(),
-        refresh_token: current.refresh_token.clone(),
+        account: if window.label() == "settings" {
+            new_api::load().map(|a| a.profile)
+        } else {
+            None
+        },
     }
+}
+
+#[tauri::command]
+async fn open_wallet(window: Window) -> Result<(), String> {
+    if window.label() != "settings" {
+        return Err("请从设置中打开钱包".into());
+    }
+    tauri::async_runtime::spawn_blocking(|| {
+        std::process::Command::new("xdg-open")
+            .arg("https://api.quickask.app/wallet")
+            .status()
+            .ok()
+            .is_some_and(|s| s.success())
+    })
+    .await
+    .unwrap_or(false)
+    .then_some(())
+    .ok_or_else(|| "无法打开浏览器，请访问 https://api.quickask.app/wallet".into())
+}
+
+#[tauri::command]
+async fn relay_login(
+    window: Window,
+    username: String,
+    password: String,
+    register: bool,
+) -> Result<new_api::Profile, String> {
+    if window.label() != "settings" {
+        return Err("请从设置中登录".into());
+    }
+    new_api::login(&username, &password, register).await
+}
+#[tauri::command]
+fn relay_logout(window: Window, desk: tauri::State<'_, Desk>) -> Result<(), String> {
+    if window.label() != "settings" {
+        return Err("请从设置中退出".into());
+    }
+    new_api::logout()?;
+    for session in desk.sessions.lock().unwrap().values_mut() {
+        if session.config.provider == "relay" {
+            session.config.token.clear();
+            if let Some(cancel) = &session.cancel {
+                cancel.store(true, Ordering::Relaxed);
+            }
+        }
+    }
+    Ok(())
+}
+#[tauri::command]
+async fn relay_models(window: Window) -> Result<Vec<serde_json::Value>, String> {
+    if window.label() != "settings" {
+        return Err("请从设置中同步模型".into());
+    }
+    new_api::models().await
 }
 #[tauri::command]
 fn save(window: Window, desk: tauri::State<'_, Desk>, mut config: Config) -> Result<(), String> {
@@ -393,6 +449,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             boot,
             save,
             compatible_models,
+            relay_login,
+            relay_logout,
+            relay_models,
+            open_wallet,
             grow,
             ask,
             stop,

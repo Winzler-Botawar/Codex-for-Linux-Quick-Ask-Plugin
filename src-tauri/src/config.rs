@@ -13,6 +13,7 @@ pub struct Config {
     pub codex_model: String,
     pub endpoint: String,
     pub model: String,
+    pub relay_model: String,
     pub token: String,
     pub refresh_token: String,
     pub remember: bool,
@@ -27,6 +28,7 @@ impl Default for Config {
             codex_model: String::new(),
             endpoint: "https://api.openai.com/v1".into(),
             model: String::new(),
+            relay_model: String::new(),
             token: String::new(),
             refresh_token: String::new(),
             remember: false,
@@ -45,7 +47,7 @@ pub fn root() -> PathBuf {
 pub fn dir() -> PathBuf {
     root().join("quick-ask-desktop")
 }
-fn atomic(p: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn atomic(p: &Path, bytes: &[u8]) -> Result<(), String> {
     let mut f = NamedTempFile::new_in(p.parent().unwrap()).map_err(|e| e.to_string())?;
     f.write_all(bytes).map_err(|e| e.to_string())?;
     f.persist(p).map_err(|e| e.to_string())?;
@@ -53,37 +55,38 @@ fn atomic(p: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 impl Config {
     pub fn load() -> Self {
-        let mut config: Self = fs::read(dir().join("settings.json"))
+        let config: Self = fs::read(dir().join("settings.json"))
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
-        if config.provider == "relay" {
-            config.endpoint = RELAY_ENDPOINT.into();
+        config.migrate()
+    }
+    fn migrate(mut self) -> Self {
+        let config = &mut self;
+        if config.provider == "relay"
+            && config.relay_model.is_empty()
+            && config.endpoint.trim_end_matches('/') == RELAY_ENDPOINT
+        {
+            config.relay_model = std::mem::take(&mut config.model);
+            config.token.clear();
+            config.refresh_token.clear();
+            config.endpoint = Self::default().endpoint;
         }
-        config
+        self
     }
     pub fn check(&self) -> Result<(), String> {
-        if self.provider == "codex" {
-            return Ok(());
+        match self.provider.as_str() {
+            "codex" | "relay" => Ok(()),
+            "api" if self.model.trim().is_empty() => Err("请填写模型名称".into()),
+            "api" => check_endpoint(&self.endpoint),
+            _ => Err("未知模型来源".into()),
         }
-        if !matches!(self.provider.as_str(), "api" | "relay") {
-            return Err("未知模型来源".into());
-        }
-        if self.provider == "api" && self.model.trim().is_empty() {
-            return Err("请填写模型名称".into());
-        }
-        check_endpoint(&self.endpoint)
     }
     pub fn write(&self) -> Result<(), String> {
         self.check()?;
         let mut saved = self.clone();
-        // A compatible-interface token is the user's API key and must survive
-        // a restart after saving the settings. Relay login tokens keep the
-        // existing opt-in persistence behavior because they represent a
-        // browser-style account session rather than an upstream API key.
-        if self.provider != "api" && !self.remember {
-            saved.token.clear()
-        }
+        // Only compatible service credentials live in settings.json.
+        // The desktop key is stored independently and never sent to the UI.
         saved.refresh_token.clear();
         let startup = root().join("autostart/quick-ask-desktop.desktop");
         if self.autostart {
@@ -152,32 +155,25 @@ fn transport() {
 }
 
 #[test]
-fn compatible_api_key_is_persisted_without_the_relay_session_option() {
-    let config = Config {
-        provider: "api".into(),
-        model: "model".into(),
-        token: "sk-example".into(),
-        remember: false,
-        ..Config::default()
-    };
-    let mut saved = config.clone();
-    if saved.provider != "api" && !saved.remember {
-        saved.token.clear();
-    }
-    assert_eq!(saved.token, "sk-example");
-}
-
-#[test]
-fn relay_session_token_is_still_memory_only_by_default() {
-    let config = Config {
+fn migration_isolates_relay_and_custom_credentials() {
+    let old = Config {
         provider: "relay".into(),
-        token: "session-example".into(),
-        remember: false,
+        endpoint: RELAY_ENDPOINT.into(),
+        model: "deepseek-flash".into(),
+        token: "legacy".into(),
+        refresh_token: "legacy".into(),
         ..Config::default()
-    };
-    let mut saved = config.clone();
-    if saved.provider != "api" && !saved.remember {
-        saved.token.clear();
     }
-    assert!(saved.token.is_empty());
+    .migrate();
+    assert_eq!(old.relay_model, "deepseek-flash");
+    assert!(old.token.is_empty() && old.refresh_token.is_empty());
+    let custom = Config {
+        token: "custom".into(),
+        model: "other".into(),
+        ..old
+    }
+    .migrate();
+    assert_eq!(custom.token, "custom");
+    assert_eq!(custom.model, "other");
+    assert_eq!(custom.relay_model, "deepseek-flash");
 }

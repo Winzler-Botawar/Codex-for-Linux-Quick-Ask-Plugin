@@ -8,24 +8,7 @@ import {
 import { createRoot } from "react-dom/client";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import {
-  closeQuickAsk,
-  createQuickAsk,
-  listModels,
-  startHeartbeat,
-  streamQuickAsk,
-  cancelQuickAsk,
-  RelayApiError,
-  type RelayRequest,
-  type RelayModel,
-} from "./local-api";
-import {
-  login as loginRelay,
-  logout as logoutRelay,
-  refresh as refreshRelay,
-  register as registerRelay,
-  type AuthAccount,
-} from "./auth-api";
+import type { RelayModel } from "./RelayModelPicker";
 import {
   ArrowUp,
   Check,
@@ -69,6 +52,7 @@ type Config = {
   codexModel: string;
   endpoint: string;
   model: string;
+  relayModel: string;
   token: string;
   refreshToken: string;
   remember: boolean;
@@ -87,27 +71,18 @@ type Boot = {
   config?: Config;
   source?: Source;
   provider: string;
-  providerKind: "api" | "codex" | "relay";
   error: string;
-  endpoint: string;
-  model: string;
-  token: string;
-  refreshToken: string;
+  account?: AuthAccount;
 };
+type AuthAccount = { username: string; email: string };
 type Turn = {
   question: string;
   answer: string;
   error?: string;
   brief: boolean;
 };
-const RELAY_ENDPOINT = "https://api.quickask.app";
 const win = getCurrentWindow();
-let closePanel: (() => Promise<void>) | null = null;
-const close = () => {
-  const pending = closePanel?.();
-  if (pending) void pending.finally(() => void win.close());
-  else void win.close();
-};
+const close = () => void win.close();
 const drag = (e: React.MouseEvent) => {
   if (e.button === 0 && !(e.target as Element).closest("button,input,textarea"))
     void win.startDragging();
@@ -223,24 +198,16 @@ function Preferences({ boot }: { boot: Boot }) {
   const [success, done] = useState(false);
   const [visible, reveal] = useState(false);
   const [saving, wait] = useState(false);
-  const [accountEmail, setAccountEmail] = useState("");
+  const [accountUsername, setAccountUsername] = useState("");
   const [accountPassword, setAccountPassword] = useState("");
   const [accountBusy, setAccountBusy] = useState(false);
   const [accountError, setAccountError] = useState("");
   const [accountMessage, setAccountMessage] = useState("");
-  const [accountProfile, setAccountProfile] = useState<AuthAccount | null>(null);
+  const [accountProfile, setAccountProfile] = useState<AuthAccount | null>(boot.account ?? null);
   const [registerMode, setRegisterMode] = useState(false);
   const [models, setModels] = useState<RelayModel[]>([]);
   const [modelsBusy, setModelsBusy] = useState(false);
   const [modelsError, setModelsError] = useState("");
-  useEffect(() => {
-    if (boot.config!.provider !== "relay" || boot.config!.endpoint === RELAY_ENDPOINT)
-      return;
-    const next = { ...boot.config!, endpoint: RELAY_ENDPOINT };
-    set(next);
-    setSaved(next);
-    void invoke("save", { config: next });
-  }, [boot.config]);
   const edit = (p: Partial<Config>) => {
     set((prev) => ({ ...prev, ...p }));
     fail("");
@@ -260,51 +227,36 @@ function Preferences({ boot }: { boot: Boot }) {
       wait(false);
     }
   };
-  const persistToken = async (token: string, refreshToken = "") => {
-    // Relay account tokens stay in memory by default. The Rust config writer
-    // clears them whenever remember is false. Compatible-interface API keys
-    // use the separate api provider path and are persisted as settings.
-    const next = {
-      ...c,
-      provider: "relay" as const,
-      endpoint: RELAY_ENDPOINT,
-      token,
-      refreshToken,
-      remember: false,
-    };
-    set(next);
-    setSaved(next);
-    await invoke("save", { config: next });
-  };
   const accountLogin = async () => {
-    if (!accountEmail.trim() || !accountPassword) {
-      setAccountError("请输入邮箱和密码");
+    if (!accountUsername.trim() || !accountPassword) {
+      setAccountError("请输入用户名和密码");
       return;
     }
+    if (accountBusy) return;
     setAccountBusy(true);
     setAccountError("");
     setAccountMessage("");
     try {
-      const endpoint = RELAY_ENDPOINT;
-      if (registerMode) {
-        const pending = await registerRelay(endpoint, accountEmail, accountPassword);
-        if ("access_token" in pending) {
-          await persistToken(pending.access_token, pending.refresh_token);
-          setAccountProfile(pending.account);
-          setAccountPassword("");
-          setAccountMessage("注册成功，已登录");
-          return;
-        }
-        setAccountPassword("");
-        setAccountMessage(`确认邮件已发送到 ${pending.email}，请点击邮件链接后再登录`);
-        setRegisterMode(false);
-        return;
-      }
-      const result = await loginRelay(endpoint, accountEmail, accountPassword);
-      await persistToken(result.access_token, result.refresh_token);
-      setAccountProfile(result.account);
+      const profile = await invoke<AuthAccount>("relay_login", {
+        username: accountUsername.trim(), password: accountPassword, register: registerMode,
+      });
       setAccountPassword("");
-      setAccountMessage(registerMode ? "注册成功，已登录" : "登录成功");
+      setAccountProfile(profile);
+      setModels([]);
+      const next = { ...c, provider: "relay" as const };
+      set(next);
+      const available = await invoke<RelayModel[]>("relay_models");
+      if (!available.some(m => m.id === next.relayModel)) {
+        next.relayModel = available.length === 1 ? available[0].id : "";
+      }
+      set(next);
+      await invoke("save", {config: next});
+      setSaved(next);
+      loadedAtLogin.current = true;
+      setModels(available);
+      setModelsBusy(false);
+      setModelsError(available.length ? "" : "暂无可用的对话模型");
+      go(0);
     } catch (e) {
       setAccountError(String(e));
     } finally {
@@ -315,33 +267,46 @@ function Preferences({ boot }: { boot: Boot }) {
     setAccountBusy(true);
     setAccountError("");
     try {
-      if (c.token) await logoutRelay(RELAY_ENDPOINT, c.token);
+      await invoke("relay_logout");
+      setAccountProfile(null);
+      setModels([]);
+      setRegisterMode(false);
+      setAccountMessage("已退出登录");
     } catch (e) {
       setAccountError(String(e));
+    } finally {
       setAccountBusy(false);
-      return;
     }
-    setAccountBusy(false);
-    await persistToken("", "");
-    setAccountProfile(null);
-    setAccountMessage("已退出登录");
   };
+  const loadedAtLogin = useRef(false);
+  const catalogRequest = useRef(0);
   const loadModels = async () => {
     if (c.provider !== "relay") return;
+    const id = ++catalogRequest.current;
     setModelsBusy(true);
     setModelsError("");
     try {
-      const result = await listModels(RELAY_ENDPOINT, undefined, c.token || undefined);
-      setModels((result.models || []).filter((model) => model.enabled));
+      const available = await invoke<RelayModel[]>("relay_models");
+      if (id !== catalogRequest.current) return;
+      setModels(available);
+      if (!available.length) setModelsError("暂无可用的对话模型");
+      else if (!available.some(m => m.id === c.relayModel)) {
+        if (!c.relayModel && available.length === 1) edit({relayModel: available[0].id});
+        else setModelsError("请从列表中选择可用模型");
+      }
     } catch (e) {
-      setModelsError(String(e));
+      if (id === catalogRequest.current) setModelsError(String(e));
     } finally {
-      setModelsBusy(false);
+      if (id === catalogRequest.current) setModelsBusy(false);
     }
   };
   useEffect(() => {
-    if (tab === 0 && c.provider === "relay") void loadModels();
-  }, [tab, c.provider, c.endpoint, c.token]);
+    if (tab === 0 && c.provider === "relay") {
+      if (loadedAtLogin.current) loadedAtLogin.current = false;
+      else void loadModels();
+    }
+    return () => { ++catalogRequest.current; };
+  }, [tab, c.provider, accountProfile]);
   const field = (
     label: string,
     v: string,
@@ -429,18 +394,12 @@ function Preferences({ boot }: { boot: Boot }) {
                 </button>
                 <button
                   className={c.provider === "relay" ? "chosen" : ""}
-                  onClick={() =>
-                    edit({
-                      provider: "relay",
-                      endpoint: RELAY_ENDPOINT,
-                      model: c.model || "deepseek-flash",
-                    })
-                  }
+                  onClick={() => edit({provider: "relay"})}
                 >
                   <Cpu />
                   <div>
                     <b>Quick Ask 中转站</b>
-                    <small>登录后自动配置，选择模型使用</small>
+                    <small>登录后自动配置</small>
                   </div>
                   <i />
                 </button>
@@ -470,32 +429,27 @@ function Preferences({ boot }: { boot: Boot }) {
                     <div>
                       <b>Quick Ask 中转站</b>
                       <small>
-                        {c.token
-                          ? "已登录，服务地址和访问凭证已自动配置"
-                          : "请先登录，首次登录会自动配置服务地址和访问凭证"}
+                        {accountProfile?.username || "未登录"}
                       </small>
                     </div>
                     <button type="button" className="reset" onClick={() => go(4)}>
-                      {c.token ? "管理账户" : "登录中转站"}
+                      {accountProfile ? "管理账户" : "登录中转站"}
                     </button>
+                    {accountProfile && (
+                      <button type="button" className="reset" onClick={() =>
+                        void invoke("open_wallet").catch(e => fail(String(e)))
+                      }>打开钱包</button>
+                    )}
                   </div>
-                  <label className="field">
+                  <div className="field">
                     <span>模型</span>
                     <div className="control model-select-control">
-                      {models.length ? (
-                        <RelayModelPicker
-                          models={models}
-                          value={c.model}
-                          onChange={(model) => edit({ model })}
-                        />
-                      ) : (
-                        <input
-                          value={c.model}
-                          spellCheck={false}
-                          placeholder={modelsBusy ? "正在同步模型…" : "deepseek-flash"}
-                          onChange={(e) => edit({ model: e.target.value })}
-                        />
-                      )}
+                      <RelayModelPicker
+                        models={models}
+                        value={c.relayModel}
+                        onOpen={() => { if (!modelsBusy) void loadModels(); }}
+                        onChange={(relayModel) => { edit({ relayModel }); setModelsError(""); }}
+                      />
                       <button
                         type="button"
                         className="icon"
@@ -506,29 +460,7 @@ function Preferences({ boot }: { boot: Boot }) {
                         <RotateCcw />
                       </button>
                     </div>
-                    <small>
-                      {modelsError
-                        ? modelsError
-                        : modelsBusy
-                          ? "正在从 Relay 同步可用模型"
-                          : models.length
-                            ? "模型列表来自服务器，发送前服务器会再次确认可用性"
-                            : "输入模型 ID 后保存，或先启动 Relay 再刷新列表"}
-                    </small>
-                  </label>
-                  <div className="relay-payment-card">
-                    <div>
-                      <b>中转站账户</b>
-                      <small>客户端不会保存上游模型密钥，账户服务由中转站管理。</small>
-                    </div>
-                    <a
-                      className="save"
-                      href="https://api.quickask.app/#overview"
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      打开中转站
-                    </a>
+                    <small>{modelsError || (modelsBusy ? "正在同步模型…" : "")}</small>
                   </div>
                 </>
               ) : (
@@ -705,19 +637,19 @@ function Preferences({ boot }: { boot: Boot }) {
           )}
           {tab === 4 && (
             <>
-              <p>登录 Quick Ask 账户后，可以使用远程中转服务。</p>
+              <p>使用 Quick Ask 账户登录。</p>
               {c.provider !== "relay" && (
                 <div className="warning" role="status">
                   登录后会自动切换到 Quick Ask 中转站，并配置服务地址。
                 </div>
               )}
-              {!c.token ? (
+              {!accountProfile ? (
                 <>
                   {field(
-                    "邮箱",
-                    accountEmail,
-                    "you@example.com",
-                    setAccountEmail,
+                    registerMode ? "用户名" : "用户名或电子邮件",
+                    accountUsername,
+                    "与官网账户一致",
+                    setAccountUsername,
                   )}
                   {field(
                     "密码",
@@ -747,12 +679,11 @@ function Preferences({ boot }: { boot: Boot }) {
                 <>
                   <div className="profile-card">
                     <div className="profile-avatar" aria-hidden="true">
-                      {(accountProfile?.email || accountEmail || "Q").slice(0, 1).toUpperCase()}
+                      {(accountProfile.username || "Q").slice(0, 1).toUpperCase()}
                     </div>
                     <div>
-                      <b>{accountProfile?.email?.split("@")[0] || accountEmail.split("@")[0] || "Quick Ask 用户"}</b>
-                      <small>{accountProfile?.email || accountEmail}</small>
-                      <small>账户状态：{accountProfile?.status || "正常"}</small>
+                      <b>{accountProfile.username}</b>
+                      {accountProfile.email && <small>{accountProfile.email}</small>}
                     </div>
                     <button
                       className="reset account-logout"
@@ -819,36 +750,6 @@ function Panel({ boot }: { boot: Boot }) {
   const compact = !chat && !details;
   const heightRef = useRef(84);
   const [zoom, expand] = useState(false);
-  const relayIds = useRef<Set<string>>(new Set());
-  const relayHeartbeats = useRef<Map<string, () => void>>(new Map());
-  const relayControllers = useRef<Map<string, AbortController>>(new Map());
-  const relayToken = useRef(boot.token);
-  const relayRefreshToken = useRef(boot.refreshToken);
-  const relay = boot.providerKind === "relay";
-  const refreshAccessToken = async () => {
-    const refreshToken = relayRefreshToken.current.trim();
-    if (!refreshToken) return relayToken.current;
-    const session = await refreshRelay(boot.endpoint, refreshToken);
-    relayToken.current = session.access_token;
-    relayRefreshToken.current = session.refresh_token;
-    return relayToken.current;
-  };
-  const createRelayRequest = async (request: RelayRequest) => {
-    try {
-      return await createQuickAsk(boot.endpoint, request, undefined, relayToken.current);
-    } catch (error) {
-      if (
-        error instanceof RelayApiError &&
-        error.status === 401 &&
-        (error.code === "token_expired" || error.code === "invalid_token") &&
-        relayRefreshToken.current
-      ) {
-        const token = await refreshAccessToken();
-        return createQuickAsk(boot.endpoint, request, undefined, token);
-      }
-      throw error;
-    }
-  };
   useEffect(() => {
     input.current?.focus();
   }, []);
@@ -872,28 +773,6 @@ function Panel({ boot }: { boot: Boot }) {
     if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 130)
       el.scrollTop = el.scrollHeight;
   }, [turns]);
-  useEffect(() => {
-    if (!relay) return;
-    const closeRelay = async () => {
-      const ids = [...relayIds.current];
-      for (const stop of relayHeartbeats.current.values()) stop();
-      relayHeartbeats.current.clear();
-      for (const controller of relayControllers.current.values())
-        controller.abort();
-      relayControllers.current.clear();
-      await Promise.allSettled(
-        ids.map((requestId) =>
-          closeQuickAsk(boot.endpoint, requestId, undefined, relayToken.current),
-        ),
-      );
-      relayIds.current.clear();
-    };
-    closePanel = closeRelay;
-    return () => {
-      if (closePanel === closeRelay) closePanel = null;
-      void closeRelay();
-    };
-  }, [relay, boot.endpoint]);
   useEffect(() => {
     // A selection preview is transient. Once the user clicks elsewhere, the
     // unfocused floating window should disappear until a new selection is made.
@@ -934,84 +813,21 @@ function Panel({ boot }: { boot: Boot }) {
         scroll.current.scrollTop = scroll.current.scrollHeight;
     });
     try {
-      if (relay) {
-        const relayRequest: RelayRequest = {
-          model: boot.model,
+      const events = new Channel<{ delta: string }>();
+      events.onmessage = ({ delta }) => {
+        turn.answer += delta;
+        show();
+      };
+      await invoke("ask", {
+        request: {
           question: q,
-          selected_text: s.text || undefined,
-          context_text: context ? s.context || undefined : undefined,
-          images: [
-            ...(s.image
-              ? [{ mime_type: "image/png" as const, data: s.image, detail: "auto" as const }]
-              : []),
-            ...(screen && s.screen
-              ? [{ mime_type: "image/png" as const, data: s.screen, detail: "auto" as const }]
-              : []),
-          ],
-          history: turns
-            .filter((t) => !t.error && t.answer)
-            .map((t) => ({ question: t.question, answer: t.answer })),
-          max_output_tokens: 2048,
-          client_request_id: "desktop-" + Date.now() + "-" + id,
-        };
-        const accepted = await createRelayRequest(relayRequest);
-        const requestId = accepted.request_id;
-        relayIds.current.add(requestId);
-        relayHeartbeats.current.set(
-          requestId,
-          startHeartbeat(boot.endpoint, requestId, 60_000, relayToken.current),
-        );
-        const controller = new AbortController();
-        relayControllers.current.set(requestId, controller);
-        try {
-          for await (const event of streamQuickAsk(
-            boot.endpoint,
-            requestId,
-            null,
-            controller.signal,
-            relayToken.current,
-          )) {
-            if (event.event === "delta") {
-              const text = event.data.text;
-              if (typeof text === "string") {
-                turn.answer += text;
-                show();
-              }
-            } else if (event.event === "failed") {
-              const error = event.data.error;
-              throw new Error(
-                typeof error === "object" &&
-                  error !== null &&
-                  "message" in error &&
-                  typeof (error as { message?: unknown }).message === "string"
-                  ? (error as { message: string }).message
-                  : "本地模型生成失败",
-              );
-            } else if (event.event === "completed") {
-              break;
-            }
-          }
-        } finally {
-          controller.abort();
-          relayControllers.current.delete(requestId);
-        }
-      } else {
-        const events = new Channel<{ delta: string }>();
-        events.onmessage = ({ delta }) => {
-          turn.answer += delta;
-          show();
-        };
-        await invoke("ask", {
-          request: {
-            question: q,
-            brief,
-            context,
-            screen,
-            history: turns.filter((t) => !t.error && t.answer),
-          },
-          events,
-        });
-      }
+          brief,
+          context,
+          screen,
+          history: turns.filter((t) => !t.error && t.answer),
+        },
+        events,
+      });
     } catch (e) {
       turn.error = String(e);
       show();
@@ -1025,15 +841,6 @@ function Panel({ boot }: { boot: Boot }) {
   const halt = () => {
     generation.current++;
     void invoke("stop");
-    if (relay) {
-      for (const [requestId, controller] of relayControllers.current) {
-        controller.abort();
-        relayHeartbeats.current.get(requestId)?.();
-        relayHeartbeats.current.delete(requestId);
-        void cancelQuickAsk(boot.endpoint, requestId, undefined, relayToken.current);
-      }
-      relayControllers.current.clear();
-    }
     busy(false);
     update((ts) =>
       ts.map((t, i) => (i === ts.length - 1 ? { ...t, error: "已停止" } : t)),

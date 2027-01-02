@@ -145,10 +145,8 @@ pub fn ask(
     };
     if c.provider == "codex" {
         codex(&c, &input, &cancel, &mut send)?
-    } else if c.provider == "relay" {
-        relay(&c, &input, &cancel, &mut send)?
     } else {
-        api(&c, &input, &mut send)?
+        api(&c, &input, &cancel, &mut send)?
     }
     if count == 0 {
         return Err("模型没有返回内容，请检查模型名称与图片支持".into());
@@ -316,8 +314,17 @@ fn compatible_catalog_reads_extended_pricing_metadata() {
 fn api(
     c: &Config,
     input: &ModelInput<'_>,
+    cancel: &AtomicBool,
     send: &mut dyn FnMut(&str) -> Result<(), String>,
 ) -> Result<(), String> {
+    if c.provider == "relay" {
+        if c.token.is_empty() {
+            return Err("请在设置 → 账户中登录 Quick Ask 中转站".into());
+        }
+        if c.model.trim().is_empty() {
+            return Err("请在模型来源中选择中转站模型".into());
+        }
+    }
     let content = input.api_content();
     let client = reqwest::blocking::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
@@ -325,8 +332,11 @@ fn api(
         .timeout(Duration::from_secs(150))
         .build()
         .map_err(|_| "无法初始化模型连接")?;
-    let url = format!("{}/chat/completions", api_base(&c.endpoint));
-    let mut request=client.post(url).json(&json!({"model":c.model.trim(),"stream":true,"messages":[{"role":"user","content":content}]}));
+    let url = chat_url(c);
+    let mut request = client.post(url).json(&json!({
+        "model": c.model.trim(), "stream": true,
+        "messages": [{"role":"user","content":content}]
+    }));
     if !c.token.is_empty() {
         request = request.bearer_auth(c.token.trim())
     }
@@ -334,6 +344,11 @@ fn api(
         .send()
         .map_err(|_| "连接模型服务失败，请检查地址和网络")?;
     if !resp.status().is_success() {
+        if c.provider == "relay" {
+            let status = resp.status().as_u16();
+            let error = resp.json::<Value>().unwrap_or_default();
+            return Err(relay_error(status, &error["error"]));
+        }
         return Err(format!(
             "模型服务返回 {}，请检查地址、密钥和模型权限",
             resp.status()
@@ -346,6 +361,9 @@ fn api(
         .is_some_and(|v| v.contains("application/json"))
     {
         let obj: Value = resp.json().map_err(|_| "无法解析模型响应")?;
+        if c.provider == "relay" && obj["error"].is_object() {
+            return Err(relay_error(200, &obj["error"]));
+        }
         return send(
             obj["choices"][0]["message"]["content"]
                 .as_str()
@@ -353,6 +371,9 @@ fn api(
         );
     }
     for line in BufReader::new(resp).lines() {
+        if cancel.load(Ordering::Relaxed) {
+            return Err("已停止".into());
+        }
         let line = line.map_err(|_| "模型连接已中断")?;
         let Some(data) = line.strip_prefix("data:") else {
             continue;
@@ -361,7 +382,10 @@ fn api(
             break;
         }
         let obj: Value = serde_json::from_str(data).map_err(|_| "无法解析模型数据流")?;
-        if obj.get("error").is_some() {
+        if !obj["error"].is_null() {
+            if c.provider == "relay" {
+                return Err(relay_error(200, &obj["error"]));
+            }
             return Err("服务端生成失败".into());
         }
         if let Some(delta) = obj["choices"][0]["delta"]["content"].as_str() {
@@ -371,127 +395,39 @@ fn api(
     Ok(())
 }
 
-/// Call the local relay service. The relay owns the DeepSeek key and keeps
-/// prompt, images, and streamed answer in its own short-lived memory store.
-fn relay(
-    c: &Config,
-    input: &ModelInput<'_>,
-    cancel: &AtomicBool,
-    send: &mut dyn FnMut(&str) -> Result<(), String>,
-) -> Result<(), String> {
-    let client = reqwest::blocking::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(5))
-        .timeout(Duration::from_secs(150))
-        .build()
-        .map_err(|_| "无法初始化本地服务连接")?;
-    let base = c.endpoint.trim().trim_end_matches('/');
-    let create_url = if base.ends_with("/v1/quick-ask") {
-        base.to_owned()
-    } else if base.ends_with("/v1") {
-        format!("{base}/quick-ask")
+fn chat_url(c: &Config) -> String {
+    if c.provider == "relay" {
+        format!("{}/v1/chat/completions", crate::config::RELAY_ENDPOINT)
     } else {
-        format!("{base}/v1/quick-ask")
+        format!("{}/chat/completions", api_base(&c.endpoint))
+    }
+}
+
+#[test]
+fn hosted_relay_pins_the_inference_endpoint_and_reports_quota() {
+    let c = Config {
+        provider: "relay".into(),
+        endpoint: "https://example.org".into(),
+        ..Config::default()
     };
-    let images = input
-        .images
-        .iter()
-        .map(|data| {
-            json!({
-                "mime_type": "image/png",
-                "data": data,
-                "detail": "auto"
-            })
-        })
-        .collect::<Vec<_>>();
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or_default();
-    let model = if c.model.trim().is_empty() {
-        "deepseek-flash"
-    } else {
-        c.model.trim()
-    };
-    let payload = json!({
-        "model": model,
-        "question": input.text,
-        "images": images,
-        "max_output_tokens": 2048,
-        "client_request_id": format!("desktop-{}-{now}", std::process::id())
-    });
-    let mut request = client.post(&create_url).json(&payload);
-    if !c.token.trim().is_empty() {
-        request = request.bearer_auth(c.token.trim());
-    }
-    let response = request
-        .send()
-        .map_err(|_| "无法连接本地中转服务，请先启动 server")?;
-    if !response.status().is_success() {
-        return Err(format!("本地服务返回 {}", response.status()));
-    }
-    let accepted: Value = response.json().map_err(|_| "本地服务响应格式无效")?;
-    let request_id = accepted["request_id"]
-        .as_str()
-        .ok_or("本地服务没有返回 request_id")?
-        .to_owned();
-    let events_url = format!("{create_url}/{request_id}/events");
-    let stream_response = client
-        .get(&events_url)
-        .header("Accept", "text/event-stream")
-        .send()
-        .map_err(|_| "无法连接本地服务事件流")?;
-    let mut event_name = String::from("message");
-    let mut event_data = String::new();
-    let mut completed = false;
-    for line in BufReader::new(stream_response).lines() {
-        if cancel.load(Ordering::Relaxed) {
-            break;
+    assert_eq!(chat_url(&c), "https://api.quickask.app/v1/chat/completions");
+    assert!(relay_error(403, &json!({"code":"insufficient_user_quota"})).contains("余额不足"));
+    assert!(relay_error(401, &Value::Null).contains("密钥"));
+}
+
+fn relay_error(status: u16, error: &Value) -> String {
+    match (status, error["code"].as_str().unwrap_or_default()) {
+        (_, "insufficient_user_quota" | "insufficient_quota") => {
+            "中转站账户余额不足，请在中转站钱包充值后重试".into()
         }
-        let line = line.map_err(|_| "本地服务事件流中断")?;
-        if line.is_empty() {
-            if !event_data.is_empty() {
-                let value: Value =
-                    serde_json::from_str(&event_data).map_err(|_| "本地服务事件格式无效")?;
-                match event_name.as_str() {
-                    "delta" => {
-                        if let Some(text) = value["text"].as_str() {
-                            send(text)?;
-                        }
-                    }
-                    "failed" => {
-                        return Err(value["error"]["message"]
-                            .as_str()
-                            .unwrap_or("本地模型生成失败")
-                            .to_owned());
-                    }
-                    "completed" => {
-                        completed = true;
-                        break;
-                    }
-                    _ => {}
-                }
-            }
-            event_name.clear();
-            event_name.push_str("message");
-            event_data.clear();
-            continue;
-        }
-        if let Some(value) = line.strip_prefix("event:") {
-            event_name = value.trim().to_owned();
-        } else if let Some(value) = line.strip_prefix("data:") {
-            event_data = value.trim().to_owned();
-        }
+        (_, "insufficient_token_quota") => "桌面密钥额度不足，请检查中转站密钥限额".into(),
+        (401, _) => "桌面密钥已失效，请在账户页退出后重新登录".into(),
+        (429, _) => "请求过于频繁，请稍后重试".into(),
+        (403, _) => "无权调用该模型，请检查中转站账户与密钥权限".into(),
+        (400, _) => "模型不支持当前请求，请检查模型和图片支持".into(),
+        (503, _) => "模型暂无可用渠道，请刷新模型列表或稍后重试".into(),
+        _ => format!("中转站生成失败（HTTP {status}）"),
     }
-    if cancel.load(Ordering::Relaxed) {
-        let cancel_url = format!("{create_url}/{request_id}/cancel");
-        let _ = client.post(cancel_url).send();
-        return Err("已停止".into());
-    }
-    if !completed {
-        return Err("本地服务事件流未完成".into());
-    }
-    Ok(())
 }
 
 // A GUI login often has a different PATH than an interactive shell. A
