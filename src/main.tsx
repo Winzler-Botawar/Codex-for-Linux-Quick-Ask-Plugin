@@ -515,8 +515,10 @@ function Preferences({ boot }: { boot: Boot }) {
                     "服务地址",
                     c.endpoint,
                     "https://example.com/v1",
-                    (endpoint) =>
-                      edit({ endpoint, token: "", remember: false }),
+                    // Keep the endpoint and credential independent. Editing
+                    // the endpoint must not erase a key the user has already
+                    // entered, and an empty endpoint must not block key entry.
+                    (endpoint) => edit({ endpoint }),
                   )}
                   <label className="field">
                     <span>API 密钥（本地服务可留空）</span>
