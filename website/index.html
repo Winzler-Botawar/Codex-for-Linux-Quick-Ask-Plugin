@@ -118,7 +118,8 @@
       <section id="account">
         <div class="account-card" id="authCard">
           <form id="authForm">
-            <label class="field">邮箱<input id="email" type="email" autocomplete="email" required placeholder="you@example.com"></label>
+            <label class="field" id="usernameField">用户名<input id="username" type="text" autocomplete="username" maxlength="20" required placeholder="用于登录中转站"></label>
+            <label class="field hidden" id="emailField">邮箱<input id="email" type="email" autocomplete="email" placeholder="you@example.com"></label>
             <label class="field">密码<input id="password" type="password" autocomplete="current-password" minlength="8" required placeholder="至少 8 个字符"></label>
             <div id="verificationField" class="field hidden">
               <label for="emailCode">邮箱验证码</label>
@@ -140,321 +141,143 @@
 <script>
 (() => {
   const accountEvents = typeof BroadcastChannel === "function" ? new BroadcastChannel("quickask.account") : null;
-  let revision = 0;
-  let accountId = "";
-  let mode = "login";
-  let returnToOidc = "";
+  const TOKEN_KEY = "quickask.newapi.access_token";
+  const AUTH_BASE = "/auth-api";
   const $ = (id) => document.getElementById(id);
+  const modal = $("authModal");
   const status = $("status");
-  const relayUrl = "https://api.quickask.app/";
-  let returnToRelay = false;
-  function message(text, error = false) { status.textContent = text; status.className = "status show" + (error ? " error" : ""); }
+  const form = $("authForm");
+  const username = $("username");
+  const email = $("email");
+  const password = $("password");
+  let mode = "login";
+  let busy = false;
+  let account = null;
+  let token = localStorage.getItem(TOKEN_KEY) || "";
+
+  function message(text, error = false) {
+    status.textContent = text;
+    status.className = "status show" + (error ? " error" : "");
+  }
+  function authHeaders(options = {}) {
+    const headers = new Headers(options.headers || {});
+    if (options.body) headers.set("Content-Type", "application/json");
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    return headers;
+  }
   async function api(path, options = {}) {
-    const session = accountId;
-    const headers = {"X-Quick-Ask-Web":"1"};
-    if (options.body) headers["Content-Type"] = "application/json";
-    if (session) headers["X-Quick-Ask-Account"] = session;
-    const response = await fetch(path, {...options, credentials:"same-origin", cache:"no-store", headers});
+    const response = await fetch(`${AUTH_BASE}${path}`, {
+      ...options,
+      headers: authHeaders(options),
+      credentials: "same-origin",
+      cache: "no-store",
+    });
     let body = null;
     try { body = await response.json(); } catch {}
-    if (session !== accountId) throw new Error("账户已切换");
-    if (session && [401,403,423].includes(response.status) && path !== "/v1/auth/session") {
-      clearAccount();
-      openAuth("login");
-      throw new Error("登录已过期，请重新登录。");
+    if (!response.ok || body?.success === false) {
+      const error = new Error(body?.message || body?.error?.message || `请求失败（${response.status}）`);
+      error.code = body?.code || body?.error?.code;
+      throw error;
     }
-    if (!response.ok) throw Object.assign(new Error(body?.error?.message || `请求失败（${response.status}）`), {code:body?.error?.code});
     return body;
   }
-  const email = $("email"), password = $("password"), code = $("emailCode"), send = $("sendCode");
-  const address = () => email.value.trim().toLowerCase();
-  const storageKey = "quickask.registration";
-  let challenge = null, busy = "", timer;
-  function remember(value) {
-    challenge = value;
-    try {
-      if (value) sessionStorage.setItem(storageKey, JSON.stringify(value));
-      else sessionStorage.removeItem(storageKey);
-    } catch {}
-  }
-  // Only keep the request identifier and delivery metadata across a page refresh.
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(storageKey));
-    if (saved?.expires > Date.now()) challenge = saved;
-    else remember(null);
-  } catch {}
-  function hint(text, error = false) {
-    $("codeHint").textContent = text;
-    $("codeHint").classList.toggle("error", error);
-  }
-  function activeChallenge() {
-    return challenge?.email === address() && challenge.expires > Date.now() && challenge.id;
-  }
-  function updateForm() {
-    clearTimeout(timer);
-    const registering = mode === "register";
-    const current = registering && challenge?.email === address();
-    const wait = current ? Math.ceil((challenge.retry - Date.now()) / 1000) : 0;
-    if (current && challenge.expires <= Date.now()) {
-      remember(null);
-      code.value = "";
-      hint("验证码已过期，请重新发送。", true);
-    }
-    email.readOnly = password.readOnly = code.readOnly = Boolean(busy);
-    $("authSwitchButton").disabled = Boolean(busy);
-    send.disabled = Boolean(busy) || wait > 0;
-    send.textContent = busy === "send" ? "发送中…" : wait > 0 ? wait + " 秒后重发" : current ? "重新发送" : "发送验证码";
-    $("authSubmit").disabled = Boolean(busy) || (registering && (!activeChallenge() || !/^[0-9]{6}$/.test(code.value)));
-    $("authSubmit").textContent = busy === "submit" ? "请稍候…" : registering ? "注册" : "登录";
-    if (current && challenge) timer = setTimeout(updateForm, wait > 0 ? 1000 : Math.max(1, challenge.expires - Date.now()));
-  }
-  function showHint() {
-    hint(activeChallenge() ? "验证码已发送，请在 10 分钟内填写最新邮件中的验证码。" : "填好邮箱和密码后，点击「发送验证码」。");
-  }
-  function setMode(next) {
-    if (busy) return;
-    mode = next;
-    const registering = mode === "register";
-    if (registering && !email.value && challenge) email.value = challenge.email;
-    $("modalTitle").textContent = registering ? "注册 Quick Ask" : "登录 Quick Ask";
-    $("modalIntro").textContent = registering ? "验证邮箱后即可创建账户。" : "登录后可在中转站管理个人密钥。";
-    $("verificationField").classList.toggle("hidden", !registering);
-    code.disabled = !registering;
-    code.required = registering;
-    code.value = "";
-    status.className = "status";
-    $("authSwitchPrompt").textContent = registering ? "已有账户？" : "没有账户？";
-    $("authSwitchButton").textContent = registering ? "登录" : "注册";
-    password.autocomplete = registering ? "new-password" : "current-password";
-    showHint();
-    updateForm();
-  }
-  email.addEventListener("input", () => {
-    code.value = "";
-    showHint();
-    updateForm();
-  });
-  password.addEventListener("input", () => password.setCustomValidity(""));
-  code.addEventListener("input", () => {
-    code.value = code.value.replace(/[^0-9]/g, "");
-    if (activeChallenge()) showHint();
-    updateForm();
-  });
-  code.addEventListener("paste", (event) => {
-    const digits = event.clipboardData.getData("text").replace(/\s/g, "");
-    if (/^[0-9]{6}$/.test(digits)) {
-      event.preventDefault();
-      code.value = digits;
-      code.dispatchEvent(new Event("input"));
-    }
-  });
-  send.addEventListener("click", async () => {
-    if (busy || mode !== "register" || !email.reportValidity()) return;
-    const length = Array.from(password.value).length;
-    password.setCustomValidity(length < 8 || length > 128 ? "密码长度应为 8 到 128 个字符" : "");
-    if (!password.reportValidity()) return;
-    const target = address();
-    busy = "send";
-    status.className = "status";
-    updateForm();
-    hint("正在发送验证码…");
-    try {
-      const data = await api("/v1/auth/challenge", {method:"POST", body:JSON.stringify({channel:"email", address:target, purpose:"register"})});
-      const now = Date.now();
-      remember({email:target, id:data.challenge_id, retry:now + data.retry_after * 1000, expires:now + data.expires_in * 1000});
-      code.value = "";
-      showHint();
-      code.focus();
-    } catch (error) {
-      hint(error.message, true);
-    } finally {
-      busy = "";
-      updateForm();
-    }
-  });
-  $("authSwitchButton").addEventListener("click", () => setMode(mode === "login" ? "register" : "login"));
-  const profile = $("profile"), avatar = $("avatarButton"), menu = $("profileMenu");
-  const modal = $("authModal");
-  function toggleMenu(open) {
-    menu.hidden = !open;
-    avatar.setAttribute("aria-expanded", String(open));
-  }
-  avatar.addEventListener("click", () => toggleMenu(menu.hidden));
-  document.addEventListener("click", (event) => {
-    if (!profile.contains(event.target)) toggleMenu(false);
-  });
-  document.addEventListener("focusin", (event) => {
-    if (!profile.contains(event.target)) toggleMenu(false);
-  });
-  profile.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !menu.hidden) {
-      toggleMenu(false);
-      avatar.focus();
-    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
-      toggleMenu(true);
-      $("logout").focus();
-    }
-  });
-  function showAccount(accountEmail) {
-    toggleMenu(false);
+  function showAccount(value) {
+    account = value || null;
+    $("guestLinks").classList.toggle("hidden", Boolean(account));
     $("guestLinks").style.visibility = "";
-    $("guestLinks").classList.toggle("hidden", Boolean(accountId));
-    profile.classList.toggle("hidden", !accountId);
-    $("profileEmail").textContent = accountEmail;
+    $("profile").classList.toggle("hidden", !account);
+    $("profileEmail").textContent = account?.email || account?.username || "";
   }
-  function clearAccount() {
-    revision++;
-    accountId = "";
-    showAccount("");
-    $("authForm").reset();
-    setMode("login");
-    closeAuth();
+  function closeAuth() {
+    modal.classList.remove("open");
+    modal.setAttribute("aria-hidden", "true");
+    document.body.style.overflow = "";
   }
   function openAuth(nextMode) {
-    if (accountId) return;
-    location.assign(nextMode === "register"
-      ? "https://api.quickask.app/sign-up"
-      : "https://api.quickask.app/sign-in");
+    if (account) return;
+    mode = nextMode === "register" ? "register" : "login";
+    const registering = mode === "register";
+    $("modalTitle").textContent = registering ? "注册 Quick Ask" : "登录 Quick Ask";
+    $("modalIntro").textContent = registering
+      ? "使用统一账户中心创建账户，注册后可直接进入中转站。"
+      : "使用统一账户中心登录，主站和中转站共用同一账户。";
+    $("usernameField").classList.remove("hidden");
+    $("emailField").classList.toggle("hidden", !registering);
+    $("verificationField").classList.add("hidden");
+    email.required = registering;
+    $("authSwitchPrompt").textContent = registering ? "已有账户？" : "没有账户？";
+    $("authSwitchButton").textContent = registering ? "登录" : "注册";
+    $("authSubmit").textContent = registering ? "注册并登录" : "登录";
+    password.autocomplete = registering ? "new-password" : "current-password";
+    status.className = "status";
+    modal.classList.add("open");
+    modal.setAttribute("aria-hidden", "false");
+    document.body.style.overflow = "hidden";
+    username.focus({preventScroll:true});
   }
-  // Authentication is owned by New API. Keep the old modal code below only
-  // for backwards-compatible markup, and send new visitors to the New API UI.
-  $("headerLogin").addEventListener("click", (event) => {
-    event.preventDefault();
-    location.assign("https://api.quickask.app/sign-in");
-  });
-  $("headerRegister").addEventListener("click", (event) => {
-    event.preventDefault();
-    location.assign("https://api.quickask.app/sign-up");
-  });
-  function openAuthFromLink() {
-    const oidc = new URLSearchParams(location.search).get("oidc_return");
-    if (oidc) {
-      try {
-        const target = new URL(oidc);
-        if (target.origin === location.origin && target.pathname === "/oauth/authorize") {
-          sessionStorage.setItem("quickask.oidc_return", target.toString());
-          history.replaceState(history.state, "", location.pathname + location.hash);
-        }
-      } catch {}
-    }
-    try {
-      const pending = sessionStorage.getItem("quickask.oidc_return");
-      if (pending) {
-        const target = new URL(pending);
-        if (target.origin === location.origin && target.pathname === "/oauth/authorize") returnToOidc = target.toString();
-        else sessionStorage.removeItem("quickask.oidc_return");
-      }
-    } catch {}
-    const hash = location.hash.slice(1);
-    if (hash === "login" || hash === "register" || hash === "relay-login" || hash === "relay-register") {
-      location.replace(hash.endsWith("register") ? "https://api.quickask.app/sign-up" : "https://api.quickask.app/sign-in");
-      return;
-    }
-    const fromRelay = hash === "relay-login" || hash === "relay-register";
-    const mode = fromRelay ? hash.slice(6) : hash;
-    if (mode !== "register" && mode !== "login" && !returnToOidc) return;
-    history.replaceState(history.state, "", location.pathname + location.search);
-    if (fromRelay && accountId) { location.replace(relayUrl); return; }
-    if (returnToOidc && accountId) {
-      const target = returnToOidc;
-      returnToOidc = "";
-      try { sessionStorage.removeItem("quickask.oidc_return"); } catch {}
-      location.replace(target);
-      return;
-    }
-    returnToRelay = fromRelay;
-    openAuth(mode === "register" ? "register" : "login");
+  function clearAccount() {
+    token = "";
+    localStorage.removeItem(TOKEN_KEY);
+    showAccount(null);
+    form.reset();
+    closeAuth();
   }
   async function restoreSession() {
-    const current = ++revision;
+    if (!token) { showAccount(null); return; }
     try {
-      const result = await api("/v1/auth/session", {signal:AbortSignal.timeout(8000)});
-      if (current !== revision) return;
-      const account = result?.account;
-      if (accountId && accountId !== account?.id) clearAccount();
-      if (account?.id) {
-        accountId = account.id;
-        showAccount(account.email);
-        if (modal.classList.contains("open")) closeAuth();
-      } else showAccount("");
+      const result = await api("/api/user/self");
+      showAccount(result?.data || null);
     } catch {
-      if (current === revision && !accountId) showAccount("");
+      clearAccount();
     }
   }
-  if (accountEvents) accountEvents.onmessage = () => restoreSession();
-  window.addEventListener("pageshow", (event) => { if (event.persisted) restoreSession(); });
-  window.addEventListener("hashchange", openAuthFromLink);
-  restoreSession().then(openAuthFromLink);
-  function closeAuth() {
-    returnToRelay = false;
-    modal.classList.remove("open");
-    document.body.style.overflow = "";
-    const target = accountId
-      ? avatar
-      : (mode === "register" ? $("headerRegister") : $("headerLogin"));
-    target.focus({preventScroll:true});
-    modal.setAttribute("aria-hidden", "true");
-  }
+  $("headerLogin").addEventListener("click", (event) => { event.preventDefault(); openAuth("login"); });
+  $("headerRegister").addEventListener("click", (event) => { event.preventDefault(); openAuth("register"); });
+  $("authSwitchButton").addEventListener("click", () => openAuth(mode === "login" ? "register" : "login"));
   $("closeAuthModal").addEventListener("click", closeAuth);
-  $("authModal").addEventListener("click", (event) => { if (event.target === $("authModal")) closeAuth(); });
-  document.addEventListener("keydown", (event) => { if (event.key === "Escape" && $("authModal").classList.contains("open")) closeAuth(); });
+  $("authModal").addEventListener("click", (event) => { if (event.target === modal) closeAuth(); });
+  document.addEventListener("keydown", (event) => { if (event.key === "Escape" && modal.classList.contains("open")) closeAuth(); });
   $("authForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     if (busy) return;
     const registering = mode === "register";
-    const payload = {email:address(), password:password.value};
-    if (registering) {
-      if (!activeChallenge()) { hint("请先发送验证码。", true); updateForm(); return; }
-      payload.challenge_id = challenge.id;
-      payload.code = code.value;
-    }
-    busy = "submit";
-    updateForm();
+    if (!username.reportValidity() || !password.reportValidity() || (registering && !email.reportValidity())) return;
+    busy = true;
+    $("authSubmit").disabled = true;
     status.className = "status";
     try {
-      const result = await api(registering ? "/v1/auth/register" : "/v1/auth/login", {method:"POST", body:JSON.stringify(payload)});
-      if (!result?.account?.id) throw new Error("未能完成登录，请重试。");
-      revision++;
-      accountId = result.account.id;
-      showAccount(result.account.email);
-      accountEvents?.postMessage("changed");
-      if (returnToOidc) {
-        const target = returnToOidc;
-        returnToOidc = "";
-        try { sessionStorage.removeItem("quickask.oidc_return"); } catch {}
-        location.replace(target);
-        return;
+      if (registering) {
+        await api("/api/user/register", {
+          method: "POST",
+          body: JSON.stringify({username: username.value.trim(), password: password.value, email: email.value.trim()}),
+        });
       }
-      if (returnToRelay) location.replace(relayUrl);
-      closeAuth();
-      $("authForm").reset();
-      remember(null);
-    } catch (error) {
-      if (registering && ["invalid_code","challenge_expired","challenge_locked"].includes(error.code)) {
-        if (error.code !== "invalid_code") remember({...challenge, id:null});
-        code.value = "";
-        hint(error.message, true);
-        code.focus();
-      } else message(error.message, true);
-      return;
-    } finally {
-      busy = "";
-      updateForm();
-    }
-  });
-  $("logout").addEventListener("click", async () => {
-    $("logout").disabled = true;
-    try {
-      await api("/v1/auth/logout", {method:"POST", keepalive:true});
-      clearAccount();
+      const result = await api("/api/user/login", {
+        method: "POST",
+        body: JSON.stringify({username: username.value.trim(), password: password.value}),
+      });
+      const access = result?.data?.access_token;
+      if (!access) throw new Error("登录响应缺少访问令牌");
+      token = access;
+      localStorage.setItem(TOKEN_KEY, token);
+      showAccount(result.data.user || {username: username.value.trim(), email: email.value.trim()});
       accountEvents?.postMessage("changed");
-    } catch {
-      alert("未能确认退出，请检查网络后重试。");
+      message(registering ? "注册并登录成功" : "登录成功");
+      setTimeout(closeAuth, 350);
+    } catch (error) {
+      message(error.message, true);
     } finally {
-      $("logout").disabled = false;
+      busy = false;
+      $("authSubmit").disabled = false;
     }
   });
+  $("logout").addEventListener("click", clearAccount);
+  accountEvents?.addEventListener("message", restoreSession);
+  window.addEventListener("storage", (event) => { if (event.key === TOKEN_KEY) { token = event.newValue || ""; restoreSession(); } });
+  const hash = location.hash.slice(1);
+  if (hash === "register" || hash === "relay-register") openAuth("register");
+  else if (hash === "login" || hash === "relay-login") openAuth("login");
+  restoreSession();
 })();
 </script>
 </body>
