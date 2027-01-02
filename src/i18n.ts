@@ -136,6 +136,10 @@ const dictionary: Record<string, Record<LanguageCode, string>> = Object.fromEntr
     Object.fromEntries(LANGUAGES.map(({ code }, index) => [code, values[index] || key])),
   ]),
 ) as Record<string, Record<LanguageCode, string>>;
+const reverseDictionary: Record<string, string> = {};
+for (const [key, values] of Object.entries(dictionary)) {
+  for (const value of Object.values(values)) reverseDictionary[value] ||= key;
+}
 
 export function normalizeLanguage(value?: string): LanguageCode {
   return LANGUAGES.some(({ code }) => code === value) ? (value as LanguageCode) : "zh-CN";
@@ -157,21 +161,24 @@ export function localizeDom(root: ParentNode, language: string) {
   while ((node = walker.nextNode())) nodes.push(node as Text);
   for (const text of nodes) {
     if (!text.parentElement || /^(SCRIPT|STYLE|OPTION)$/.test(text.parentElement.tagName)) continue;
-    const source = originals.get(text) ?? text.nodeValue ?? "";
+    const raw = originals.get(text) ?? text.nodeValue ?? "";
+    const leading = raw.match(/^\s*/)?.[0] || "";
+    const trailing = raw.match(/\s*$/)?.[0] || "";
+    const value = raw.trim();
+    const source = dictionary[value] ? value : reverseDictionary[value] || value;
     originals.set(text, source);
-    const leading = source.match(/^\s*/)?.[0] || "";
-    const trailing = source.match(/\s*$/)?.[0] || "";
-    const value = source.trim();
-    if (value && dictionary[value]) {
-      const next = leading + dictionary[value][code] + trailing;
+    if (source && dictionary[source]) {
+      const next = leading + dictionary[source][code] + trailing;
       if (text.nodeValue !== next) text.nodeValue = next;
     }
   }
   if (root instanceof Element || root instanceof Document) {
     root.querySelectorAll<HTMLElement>("*").forEach((element) => {
       for (const name of attributeNames) {
-        const source = element.dataset[`qa${name}`] || element.getAttribute(name);
-        if (!source || !dictionary[source]) continue;
+        const raw = element.dataset[`qa${name}`] || element.getAttribute(name);
+        if (!raw) continue;
+        const source = dictionary[raw] ? raw : reverseDictionary[raw] || raw;
+        if (!dictionary[source]) continue;
         element.dataset[`qa${name}`] = source;
         const next = dictionary[source][code];
         if (element.getAttribute(name) !== next) element.setAttribute(name, next);

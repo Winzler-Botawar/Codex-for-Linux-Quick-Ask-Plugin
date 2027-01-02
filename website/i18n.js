@@ -301,6 +301,10 @@
     dictionary[row[0]] = {};
     languages.forEach(([code], index) => { dictionary[row[0]][code] = row[index + 1] || row[0]; });
   }
+  const reverseDictionary = {};
+  for (const [key, values] of Object.entries(dictionary)) {
+    Object.values(values).forEach((value) => { if (!reverseDictionary[value]) reverseDictionary[value] = key; });
+  }
   const validCodes = new Set(languages.map(([code]) => code));
   const originals = new WeakMap();
   const sourceAttributes = new WeakMap();
@@ -317,11 +321,12 @@
     for (const text of nodes) {
       const parent = text.parentElement;
       if (!parent || /^(SCRIPT|STYLE|OPTION|SELECT)$/.test(parent.tagName)) continue;
-      const source = originals.get(text) || text.nodeValue || "";
-      originals.set(text, source);
-      const leading = source.match(/^\s*/)?.[0] || "";
-      const trailing = source.match(/\s*$/)?.[0] || "";
-      const key = source.trim();
+      const raw = originals.get(text) || text.nodeValue || "";
+      const leading = raw.match(/^\s*/)?.[0] || "";
+      const trailing = raw.match(/\s*$/)?.[0] || "";
+      const value = raw.trim();
+      const key = dictionary[value] ? value : reverseDictionary[value] || value;
+      originals.set(text, key);
       if (key && dictionary[key]) {
         const next = leading + dictionary[key][code] + trailing;
         if (text.nodeValue !== next) text.nodeValue = next;
@@ -331,8 +336,10 @@
       if (element.tagName === "OPTION" || element.tagName === "SCRIPT" || element.tagName === "STYLE") return;
       for (const name of attributes) {
         const saved = sourceAttributes.get(element)?.[name];
-        const source = saved || element.getAttribute(name);
-        if (!source || !dictionary[source]) continue;
+        const raw = saved || element.getAttribute(name);
+        if (!raw) continue;
+        const source = dictionary[raw] ? raw : reverseDictionary[raw] || raw;
+        if (!dictionary[source]) continue;
         const known = sourceAttributes.get(element) || {};
         known[name] = source;
         sourceAttributes.set(element, known);
