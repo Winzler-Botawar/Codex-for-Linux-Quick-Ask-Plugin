@@ -312,11 +312,13 @@ textarea::placeholder {
 .control select option {
   color: #17211e;
 }
+.model-select-control {
+  position: relative;
+}
 .model-select-control .icon {
   flex: 0 0 auto;
 }
 .relay-model-picker {
-  position: relative;
   min-width: 0;
   flex: 1;
 }
@@ -337,11 +339,13 @@ textarea::placeholder {
   cursor: default;
   opacity: 0.7;
 }
-.relay-model-trigger .model-option-name {
-  min-width: 110px;
+.model-select-control .model-option-name {
+  min-width: 0;
 }
-.relay-model-trigger .model-option-pricing {
-  min-width: 170px;
+.model-select-control .model-option-pricing {
+  min-width: 0;
+  flex: 0 0 auto;
+  max-width: 55%;
 }
 .relay-model-chevron {
   width: 16px;
@@ -356,11 +360,10 @@ textarea::placeholder {
 .relay-model-empty {
   color: var(--muted);
   font-size: 13px;
-}
-.relay-model-options {
-  bottom: auto;
-  top: calc(100% + 6px);
-  width: min(620px, calc(100vw - 48px));
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .relay-model-options > button {
   width: 100%;
@@ -1079,6 +1082,9 @@ textarea {
   border-radius: 10px;
   background: var(--bg);
   box-shadow: 0 6px 24px #0002;
+}
+.relay-model-options {
+  width: calc(100% + 2px);
 }
 .compatible-options > div {
   display: flex;
