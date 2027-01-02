@@ -1,0 +1,55 @@
+quickask.app {
+	tls internal
+	root * /var/www/quickask
+	header Content-Security-Policy "frame-ancestors 'none'"
+	route {
+		handle /sign-in {
+			redir https://quickask.app/#login 302
+		}
+		handle /sign-up {
+			redir https://quickask.app/#register 302
+		}
+		handle /v1/* {
+			reverse_proxy 127.0.0.1:8787
+		}
+		handle /oauth/* {
+			reverse_proxy 127.0.0.1:8787
+		}
+		handle /.well-known/* {
+			reverse_proxy 127.0.0.1:8787
+		}
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+api.quickask.app {
+	handle /quickask-session.html {
+		root * /var/www/quickask-session
+		header {
+			Content-Security-Policy "default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors https://quickask.app; base-uri 'none'; form-action 'none'"
+			Cache-Control "no-store, no-transform"
+			X-Content-Type-Options "nosniff"
+		}
+		file_server
+	}
+	handle /quickask-session.js {
+		root * /var/www/quickask-session
+		header Cache-Control "no-store, no-transform"
+		file_server
+	}
+	handle {
+		reverse_proxy 127.0.0.1:13000
+	}
+}
+
+panel.quickask.app {
+	# New API accepts a single cookie origin. Map only this panel's own requests.
+	@panelSession {
+		path /api/user/auth/*
+		method POST
+		header Origin https://panel.quickask.app
+	}
+	request_header @panelSession Origin https://api.quickask.app
+	reverse_proxy 127.0.0.1:13000
+}
