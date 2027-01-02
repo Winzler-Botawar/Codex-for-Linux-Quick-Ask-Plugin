@@ -13,7 +13,7 @@
     nav a{color:var(--muted);text-decoration:none;margin-left:0}nav a:hover{color:var(--accent)}
     .nav-links{display:flex;align-items:center;flex-wrap:wrap;gap:26px;white-space:nowrap}.nav-links>a{margin:0}.account-links{display:inline-flex;align-items:center;gap:18px;margin-left:4px}.account-links a{margin:0}.nav-signin{color:var(--text)!important;padding:8px 0}.nav-signup{color:#fff!important;background:#000;border:1px solid #000;border-radius:8px;padding:8px 14px;font-weight:600}.nav-signup:hover{background:#222;border-color:#222}
     .brand{font-weight:700;font-size:20px;color:var(--text);margin-left:0}.brand span{color:var(--accent)}
-    .hero{max-width:760px;padding:28px 0 76px}.eyebrow{color:var(--accent);font-size:14px;letter-spacing:.12em;text-transform:uppercase}.hero h1{font-size:clamp(42px,7vw,78px);line-height:1.04;letter-spacing:-.045em;margin:18px 0}.hero p{font-size:20px;line-height:1.7;color:var(--muted);max-width:660px}.cta{display:inline-flex;margin-top:20px;padding:13px 20px;border-radius:999px;background:var(--accent);color:#0b1713;text-decoration:none;font-weight:700}
+    .hero{max-width:760px;padding:28px 0 76px}.eyebrow{color:var(--accent);font-size:14px;letter-spacing:.12em;text-transform:uppercase}.hero h1{font-size:clamp(42px,7vw,78px);line-height:1.04;letter-spacing:-.045em;margin:18px 0}.hero p{font-size:20px;line-height:1.7;color:var(--muted);max-width:660px}.hero-actions{display:flex;align-items:center;flex-wrap:wrap;gap:18px;margin-top:20px}.cta{display:inline-flex;padding:13px 20px;border-radius:999px;background:var(--accent);color:#0b1713;text-decoration:none;font-weight:700}.text-cta{color:var(--muted);text-decoration:none;font-weight:600}.text-cta:hover{color:var(--accent)}
     .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.card,.account-card{border:1px solid var(--line);background:rgba(27,35,32,.78);border-radius:20px;padding:24px;min-height:160px}.card b{font-size:18px}.card p{color:var(--muted);line-height:1.7}
     .account-card{min-height:auto}.account-card h3{margin:0 0 8px;font-size:20px}.account-card small{display:block;color:var(--muted);line-height:1.5}.auth-switch{margin:16px 0 0;text-align:center;color:var(--muted);font-size:13px}.auth-switch button{border:0;background:none;color:var(--accent);font:inherit;cursor:pointer;padding:0 0 0 5px}.field{display:block;margin:14px 0;color:var(--muted);font-size:13px}.field input,.field select{width:100%;margin-top:7px;padding:12px 13px;border:1px solid var(--line);border-radius:10px;background:#121a17;color:var(--text);font:inherit}.primary{width:100%;margin-top:8px;border:0;border-radius:10px;padding:12px;background:var(--accent);color:#0b1713;font-weight:700;cursor:pointer}.primary:disabled{opacity:.6;cursor:wait}.status{margin-top:16px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;color:var(--muted);display:none}.status.show{display:block}.status.error{border-color:#743e44;color:#ffb2b2}.hidden{display:none!important}
     .modal-backdrop{position:fixed;inset:0;z-index:30;display:none;align-items:center;justify-content:center;padding:20px;background:rgba(5,10,8,.76);backdrop-filter:blur(6px)}.modal-backdrop.open{display:flex}.modal{position:relative;max-height:calc(100vh - 40px);overflow:auto;border:1px solid var(--line);border-radius:22px;background:#121a17;box-shadow:0 24px 80px rgba(0,0,0,.45);padding:28px}.modal-close{position:absolute;right:18px;top:14px;border:0;background:transparent;color:var(--muted);font-size:28px;line-height:1;cursor:pointer;padding:4px}.modal-close:hover{color:var(--text)}.modal h2{margin:0 0 8px;font-size:28px}.modal-intro{margin:0 0 20px;color:var(--muted);line-height:1.6}.modal .account-card{padding:0;border:0;background:transparent}.modal .account-card h3{font-size:21px}.modal .status{margin-bottom:0}
@@ -72,6 +72,7 @@
     <a class="brand" href="/">Quick<span>Ask</span></a>
     <div class="nav-links">
       <a id="relayLink" href="https://api.quickask.app/">中转站</a>
+      <a href="/download.html">下载</a>
       <a href="/docs">文档</a>
       <a href="https://github.com/Winzler-Botawar/Codex-for-Linux-Quick-Ask-Plugin">GitHub</a>
     </div>
@@ -108,7 +109,10 @@
     <div class="eyebrow">Linux desktop assistant</div>
     <h1>对着屏幕提问，马上得到答案。</h1>
     <p>选中文字、界面区域或截图，把当前上下文交给配置的模型服务。Quick Ask 支持本地 Relay，也支持通过 HTTPS 连接远端 Relay。</p>
-    <a class="cta" href="/docs">查看使用说明</a>
+    <div class="hero-actions">
+      <a class="cta" href="/download.html">下载桌面端</a>
+      <a class="text-cta" href="/docs">查看使用说明</a>
+    </div>
   </section>
   <section class="section">
     <h2>简单三步</h2>

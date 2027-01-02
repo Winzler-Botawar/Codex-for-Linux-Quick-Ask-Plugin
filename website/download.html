@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="下载 Quick Ask 桌面端，选择 Linux 或 Windows 版本。">
+  <title>下载 · Quick Ask</title>
+  <style>
+    :root{color-scheme:dark;--bg:#111614;--panel:#1b2320;--panel-strong:#202d28;--text:#eef7f2;--muted:#aabbb2;--accent:#77e6c1;--line:#34423d}
+    *{box-sizing:border-box}
+    body{margin:0;background:radial-gradient(circle at 80% -20%,#19332c 0,transparent 42%),var(--bg);color:var(--text);font-family:Inter,system-ui,-apple-system,"Segoe UI","Noto Sans SC",sans-serif}
+    main{max-width:1040px;margin:auto;padding:26px 24px 76px}
+    nav{display:flex;justify-content:space-between;align-items:center;padding:10px 0 74px;gap:24px}
+    nav a{color:var(--muted);text-decoration:none}nav a:hover{color:var(--accent)}
+    .brand{font-weight:700;font-size:20px;color:var(--text);white-space:nowrap}.brand span{color:var(--accent)}
+    .nav-links{display:flex;align-items:center;flex-wrap:wrap;gap:26px;margin-left:auto;white-space:nowrap}.nav-links a[aria-current]{color:var(--text)}
+    .account-links{display:inline-flex;align-items:center;gap:18px;margin-left:4px;white-space:nowrap}.nav-signin{color:var(--text)}.nav-signup{color:#fff;background:#000;border:1px solid #000;border-radius:8px;padding:8px 14px;font-weight:600}.nav-signup:hover{background:#222;border-color:#222}
+    .hero{max-width:760px;padding:12px 0 54px}.eyebrow{color:var(--accent);font-size:14px;letter-spacing:.12em;text-transform:uppercase}.hero h1{font-size:clamp(42px,7vw,72px);line-height:1.05;letter-spacing:-.045em;margin:18px 0}.hero p{font-size:20px;line-height:1.7;color:var(--muted);max-width:660px}
+    .downloads{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+    .download-card{display:flex;flex-direction:column;min-height:430px;padding:28px;border:1px solid var(--line);border-radius:22px;background:rgba(27,35,32,.82)}.download-card.ready{border-color:#477c69;background:linear-gradient(150deg,rgba(33,61,52,.9),rgba(27,35,32,.86))}
+    .platform{display:flex;align-items:center;justify-content:space-between;gap:16px;color:var(--accent);font-size:13px;letter-spacing:.1em;text-transform:uppercase}.platform-icon{display:grid;place-items:center;width:48px;height:48px;border:1px solid #ffffff19;border-radius:14px;background:#10211c;color:var(--accent);font-size:21px;font-weight:700}.platform-icon.windows{color:#9ec8ff;background:#152438}
+    .download-card h2{margin:26px 0 8px;font-size:29px;letter-spacing:-.025em}.version{margin:0;color:var(--accent);font-size:14px;font-weight:600}.description{margin:20px 0 0;color:var(--muted);line-height:1.75}
+    .features{display:grid;gap:11px;margin:24px 0 30px;padding:0;list-style:none;color:#d8e8e1;font-size:14px}.features li{display:flex;gap:10px;align-items:flex-start}.features li::before{content:"";flex:none;width:7px;height:7px;margin-top:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px #77e6c11c}.windows-card .features li::before{background:#9ec8ff;box-shadow:0 0 0 4px #9ec8ff1c}
+    .card-actions{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-top:auto}.button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 17px;border-radius:10px;text-decoration:none;font-weight:700}.button.primary{background:var(--accent);color:#0b1713}.button.primary:hover{background:#9deed2}.button.secondary{border:1px solid #4a6359;color:var(--text);background:#17231f}.button.secondary:hover{background:#22312b}.button.disabled{border:1px solid #3a4742;color:#7f9088;background:#18201d;cursor:not-allowed}
+    .note{margin-top:20px;padding:18px 20px;border:1px solid var(--line);border-radius:15px;color:var(--muted);line-height:1.7;background:rgba(27,35,32,.52)}.note strong{color:var(--text);font-weight:600}
+    .back{display:inline-flex;margin-top:28px;color:var(--muted);text-decoration:none}.back:hover{color:var(--accent)}
+    @media(max-width:720px){nav{padding-bottom:42px;gap:14px}.nav-links{gap:14px;font-size:14px}.account-links{gap:10px;margin-left:0}.downloads{grid-template-columns:1fr}.download-card{min-height:auto}.hero{padding-bottom:38px}.hero p{font-size:18px}}
+    @media(max-width:540px){nav{display:grid;grid-template-columns:1fr auto;gap:12px}.nav-links{grid-row:2;grid-column:1/-1;margin:0;gap:18px}.account-links{grid-area:1/2;justify-self:end;font-size:14px}}
+  </style>
+</head>
+<body>
+<main>
+  <nav>
+    <a class="brand" href="/">Quick<span>Ask</span></a>
+    <div class="nav-links">
+      <a href="https://api.quickask.app/">中转站</a>
+      <a href="/download.html" aria-current="page">下载</a>
+      <a href="/docs">文档</a>
+      <a href="https://github.com/Winzler-Botawar/Codex-for-Linux-Quick-Ask-Plugin">GitHub</a>
+    </div>
+    <div class="account-links">
+      <a class="nav-signin" href="/#login">登录</a>
+      <a class="nav-signup" href="/#register">注册</a>
+    </div>
+  </nav>
+
+  <section class="hero">
+    <div class="eyebrow">Quick Ask Desktop</div>
+    <h1>下载桌面端。</h1>
+    <p>选择适合你电脑的版本。Quick Ask 让你用快捷键选取文字、界面区域或截图，直接向模型提问。</p>
+  </section>
+
+  <section class="downloads" aria-label="Quick Ask 下载版本">
+    <article class="download-card ready">
+      <div class="platform"><span>Linux</span><span class="platform-icon" aria-hidden="true">⌁</span></div>
+      <h2>Quick Ask Desktop</h2>
+      <p class="version">v0.1.7 · x86_64</p>
+      <p class="description">适用于 Ubuntu 22.04 GNOME X11 的预编译版本。安装后可从应用列表启动，也可以使用全局快捷键快速提问。</p>
+      <ul class="features">
+        <li>需要 GTK 3、WebKitGTK 4.1 和 Ayatana AppIndicator</li>
+        <li>解压后运行 install.sh，安装到当前用户目录</li>
+        <li>原生 Wayland 暂未适配</li>
+      </ul>
+      <div class="card-actions">
+        <a class="button primary" href="https://github.com/Winzler-Botawar/Codex-for-Linux-Quick-Ask-Plugin/releases/download/v0.1.7/Quick-Ask-Desktop-0.1.7-linux-x86_64.tar.gz">下载 Linux 版</a>
+        <a class="button secondary" href="https://github.com/Winzler-Botawar/Codex-for-Linux-Quick-Ask-Plugin/releases">所有版本</a>
+      </div>
+    </article>
+
+    <article class="download-card windows-card">
+      <div class="platform"><span>Windows</span><span class="platform-icon windows" aria-hidden="true">⊞</span></div>
+      <h2>Quick Ask Desktop</h2>
+      <p class="version">v0.1.7 · x64</p>
+      <p class="description">适用于 Windows 10 和 Windows 11 的安装版。安装后即可使用快捷键选取文字、界面区域或截图并提问。</p>
+      <ul class="features">
+        <li>安装程序会将 Quick Ask 加入当前用户的应用列表</li>
+        <li>支持文字、截图和界面区域作为上下文</li>
+        <li>x64 安装包，版本与当前 Linux 发布版一致</li>
+      </ul>
+      <div class="card-actions">
+        <a class="button primary" href="https://github.com/Winzler-Botawar/Codex-for-Linux-Quick-Ask-Plugin/releases/download/v0.1.7-windows/QuickAsk-Windows-x64-Setup.exe">下载 Windows 版</a>
+        <a class="button secondary" href="https://github.com/Winzler-Botawar/Codex-for-Linux-Quick-Ask-Plugin/releases/tag/v0.1.7-windows">发布说明</a>
+      </div>
+    </article>
+  </section>
+
+  <p class="note"><strong>安装前请留意</strong> Linux 预编译包面向 x86_64，并在 Ubuntu 22.04 GNOME X11 上测试。首次使用前请先阅读安装说明和隐私提示。</p>
+  <a class="back" href="/">← 返回首页</a>
+</main>
+</body>
+</html>
