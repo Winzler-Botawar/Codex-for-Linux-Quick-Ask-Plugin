@@ -49,6 +49,8 @@ struct Desk {
     next: AtomicU64,
     error: Mutex<String>,
     ask_item: Mutex<Option<MenuItem<tauri::Wry>>>,
+    settings_item: Mutex<Option<MenuItem<tauri::Wry>>>,
+    quit_item: Mutex<Option<MenuItem<tauri::Wry>>>,
 }
 fn settings(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("settings") {
@@ -203,6 +205,12 @@ fn refresh(d: &Desk, c: &Config) {
             c.ask_key
         ));
     }
+    if let Some(item) = d.settings_item.lock().unwrap().as_ref() {
+        let _ = item.set_text(locale::text(&c.language, "model_settings"));
+    }
+    if let Some(item) = d.quit_item.lock().unwrap().as_ref() {
+        let _ = item.set_text(locale::text(&c.language, "quit"));
+    }
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -325,6 +333,8 @@ fn save(window: Window, desk: tauri::State<'_, Desk>, mut config: Config) -> Res
         return Err(e);
     }
     refresh(&desk, &config);
+    let title = format!("Quick Ask · {}", locale::text(&config.language, "settings"));
+    let _ = window.set_title(&title);
     *old = config;
     desk.error.lock().unwrap().clear();
     Ok(())
@@ -476,6 +486,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         next: AtomicU64::new(1),
         error: Mutex::new(error),
         ask_item: Mutex::new(None),
+        settings_item: Mutex::new(None),
+        quit_item: Mutex::new(None),
     };
     let app = tauri::Builder::default()
         .manage(desk)
@@ -525,6 +537,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 })
                 .build(app)?;
             *d.ask_item.lock().unwrap() = Some(ask);
+            *d.settings_item.lock().unwrap() = Some(settings_item);
+            *d.quit_item.lock().unwrap() = Some(quit);
             refresh(&d, &d.config.lock().unwrap());
             let handle = app.handle().clone();
             keys.listen(handle.clone());
